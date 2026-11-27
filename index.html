@@ -136,6 +136,7 @@ body:has(#undo:not([hidden])) #fab{bottom:calc(8.4rem + env(safe-area-inset-bott
 .cert-head{text-align:center;margin-bottom:.6rem}.cert-head h2{font-size:1.6rem;text-transform:none;letter-spacing:0;color:var(--fg);margin:.1rem 0}
 .rrow{display:flex;justify-content:space-between;gap:1rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
 .rrow b{text-align:right}.rrow.total{border-bottom:0;border-top:2px solid var(--fg);margin-top:.3rem;font-weight:700}
+textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;word-break:break-all}
 #print{display:none}
 @media print{
   body{max-width:none;padding:0;background:#fff;color:#000}
@@ -327,9 +328,9 @@ function scopeSubs(subs, view, scope) {
 const catalogFind = name => CATALOG.find(c => c.name.toLowerCase() === String(name).trim().toLowerCase());
 
 const defaultCats = pctS => [{ id: "s", name: "Schriftlich", pct: pctS }, { id: "m", name: "Mündlich", pct: 100 - pctS }];
-const freshSettings = () => ({ dec: 2, defS: 40, defN: 2, colors: "fine", showFixed: true, scope: "all", confirm: true, showReport: true, showExtremes: true, compact: false,
+const freshSettings = () => ({ dec: 2, defS: 40, defN: 2, colors: "fine", showFixed: true, scope: "all", confirm: true, showReport: true, showExtremes: true, compact: true,
   th: { noten: [...DEFAULT_TH.noten], punkte: [...DEFAULT_TH.punkte] } });
-const freshState = () => ({ half5: "worse", v: 5, setup: false, lastExport: null, snooze: null, year: schoolYearNow(), archive: {}, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
+const freshState = () => ({ half5: "worse", v: 6, setup: false, lastExport: null, snooze: null, year: schoolYearNow(), archive: {}, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
   set: freshSettings(), keys: { noten: [...DEFAULT_KEYS.noten], punkte: [...DEFAULT_KEYS.punkte] }, data: { noten: [], punkte: [] } });
 
 // Neue Fächer anlegen; vorhandene (gleicher Name) bleiben unverändert
@@ -506,7 +507,7 @@ const validYear = y => typeof y === "string" && y.trim().length > 0 && y.length 
 // Prüft gespeicherte Daten (Version 1 bis 5); gibt saubere Daten oder null zurück
 function cleanData(d) {
   if (!d || typeof d !== "object" || !d.data) return null;
-  const old = ![2, 3, 4, 5].includes(d.v), migrate = d.v !== 4 && d.v !== 5;
+  const old = ![2, 3, 4, 5, 6].includes(d.v), migrate = ![4, 5, 6].includes(d.v);
   const out = freshState();
   if (d.sys === "punkte") out.sys = "punkte";
   if ([0, 1, 2].includes(d.view)) out.view = d.view;
@@ -521,6 +522,7 @@ function cleanData(d) {
   if (["fine", "simple", "off"].includes(s.colors)) out.set.colors = s.colors;
   if (["all", "main", "half"].includes(s.scope)) out.set.scope = s.scope;
   for (const k of ["confirm", "showReport", "showExtremes", "compact", "showFixed"]) if (typeof s[k] === "boolean") out.set[k] = s[k];
+  if (d.v !== 6) out.set.compact = true;   // ab Version 8 ist die kompakte Liste Standard
   for (const sys of ["noten", "punkte"]) {
     if (s.th && validTh(s.th[sys], sys)) out.set.th[sys] = [...s.th[sys]];
     if (d.keys && validKey(d.keys[sys], sys)) out.keys[sys] = [...d.keys[sys]];
@@ -582,6 +584,65 @@ function history(sub, view) {
 const WORDS = ["", "sehr gut", "gut", "befriedigend", "ausreichend", "mangelhaft", "ungenügend"];
 const pointsToGrade = p => p >= 13 ? 1 : p >= 10 ? 2 : p >= 7 ? 3 : p >= 4 ? 4 : p >= 1 ? 5 : 6;
 
+// Code: alle Daten möglichst klein verpacken (Kategorien eines Plans werden beim Laden neu erzeugt)
+function packSubjects(list) {
+  return list.map(s => {
+    const o = { ...s, grades: s.grades.map(g => [g.value, g.cat, g.weight, g.half]) };
+    if (s.plan) delete o.cats;
+    return o;
+  });
+}
+function unpackSubjects(list) {
+  if (!Array.isArray(list)) return list;
+  return list.map(s => {
+    if (!s || typeof s !== "object") return s;
+    const o = { ...s };
+    if (Array.isArray(s.grades)) o.grades = s.grades.map(g => Array.isArray(g) ? { value: g[0], cat: g[1], weight: g[2], half: g[3] } : g);
+    if (!o.cats && validPlan(o.plan)) o.cats = planCats(o.plan);
+    return o;
+  });
+}
+function packState(st) {
+  const p = JSON.parse(JSON.stringify(st));
+  delete p.lastExport; delete p.snooze;
+  p.data = { noten: packSubjects(st.data.noten), punkte: packSubjects(st.data.punkte) };
+  p.archive = {};
+  for (const [y, d] of Object.entries(st.archive)) p.archive[y] = { noten: packSubjects(d.noten), punkte: packSubjects(d.punkte) };
+  return p;
+}
+function unpackState(p) {
+  if (!p || typeof p !== "object" || !p.data) return null;
+  const d = { ...p, data: { noten: unpackSubjects(p.data.noten), punkte: unpackSubjects(p.data.punkte) }, archive: {} };
+  if (p.archive && typeof p.archive === "object") for (const [y, a] of Object.entries(p.archive))
+    d.archive[y] = a && { noten: unpackSubjects(a.noten), punkte: unpackSubjects(a.punkte) };
+  return cleanData(d);
+}
+const b64url = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const unb64url = text => { const s = atob(text.replace(/-/g, "+").replace(/_/g, "/")); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+async function streamBytes(bytes, stream) {
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await out.arrayBuffer());
+}
+// "NR1-" = komprimiert, "NR0-" = ohne Komprimierung (falls der Browser das nicht kann)
+async function makeCode(st) {
+  const bytes = new TextEncoder().encode(JSON.stringify(packState(st)));
+  if (typeof CompressionStream === "function") return "NR1-" + b64url(await streamBytes(bytes, new CompressionStream("deflate-raw")));
+  return "NR0-" + b64url(bytes);
+}
+async function readCode(code) {
+  const t = String(code).replace(/\s+/g, "");
+  const m = /^NR([01])-([A-Za-z0-9_-]+)$/.exec(t);
+  if (!m) return null;
+  try {
+    let bytes = unb64url(m[2]);
+    if (m[1] === "1") {
+      if (typeof DecompressionStream !== "function") return null;
+      bytes = await streamBytes(bytes, new DecompressionStream("deflate-raw"));
+    }
+    return unpackState(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch (e) { return null; }
+}
+
 const KEY = "notenrechner-v1";
 let state = freshState();
 let tab = "grades";
@@ -613,7 +674,7 @@ let raw = null;
 try { raw = localStorage.getItem(KEY); } catch (e) {}
 if (raw) {
   let c = null;
-  try { const p = JSON.parse(raw); c = cleanData(p); if (!c || p.v !== 5) localStorage.setItem(KEY + "-backup", raw); }
+  try { const p = JSON.parse(raw); c = cleanData(p); if (!c || p.v !== 6) localStorage.setItem(KEY + "-backup", raw); }
   catch (e) { try { localStorage.setItem(KEY + "-backup", raw); } catch (x) {} }
   if (c) state = c;
 }
@@ -1104,6 +1165,31 @@ function renderSettings() {
         if (!confirm("Wirklich alles löschen, also alle Fächer, Noten und Einstellungen in beiden Notensystemen?")) return;
         snapshotUndo("Alles zurückgesetzt"); state = freshState(); open.clear(); editing = null; update(); renderKey();
       }, "danger"))),
+    group("Code: Daten übertragen",
+      el("small", { className: "pad", textContent: "Der Code enthält alle Schuljahre, Fächer, Noten und Einstellungen. Gibst du ihn wieder ein (auch auf einem anderen Gerät), wird alles geladen. Er ist ein Schnappschuss: Spätere Änderungen sind nicht drin." }),
+      item("Code erstellen", btn("Erstellen", async () => {
+        codeOut = await makeCode(state); state.lastExport = Date.now(); state.snooze = null; update();
+      }, "primary")),
+      ...(codeOut ? [el("div", { className: "item col" },
+        el("textarea", { className: "code", readOnly: true, value: codeOut, rows: 4, onclick: e => e.target.select() }),
+        el("small", { textContent: codeOut.length + " Zeichen. Speichere ihn z. B. in deinen Notizen oder schick ihn dir selbst. Wer den Code hat, sieht deine Noten." }),
+        el("div", { className: "row" },
+          btn("Kopieren", async () => {
+            try { await navigator.clipboard.writeText(codeOut); showToast("Code kopiert"); }
+            catch (e) { const t = document.querySelector("textarea.code"); t.select(); showToast("Bitte markierten Code selbst kopieren"); }
+          }),
+          ...(navigator.share ? [btn("Teilen", () => navigator.share({ title: "Notenrechner-Code", text: codeOut }).catch(() => {}))] : [])))] : []),
+      el("div", { className: "item col" },
+        el("span", { textContent: "Code eingeben" }),
+        Object.assign(el("textarea", { className: "code", rows: 3, placeholder: "NR1-…", value: codeIn }), { oninput: e => { codeIn = e.target.value; } }),
+        el("div", { className: "row" }, btn("Laden", async () => {
+          if (!codeIn.trim()) return;
+          const c = await readCode(codeIn);
+          if (!c) { alert("Dieser Code ist ungültig oder unvollständig. Prüfe, ob du ihn ganz kopiert hast."); return; }
+          const n = [c.data, ...Object.values(c.archive)].reduce((a, d) => a + d.noten.concat(d.punkte).reduce((b, s) => b + s.grades.length, 0), 0);
+          if (!confirm("Code laden? Er enthält " + (1 + Object.keys(c.archive).length) + " Schuljahr(e) und " + n + " Noten. Deine aktuellen Daten werden ersetzt.")) return;
+          snapshotUndo("Code geladen"); state = c; codeIn = ""; open.clear(); editing = null; update(); renderKey(); showToast("Daten aus dem Code geladen");
+        }, "primary")))),
     group("So wird gerechnet",
       el("small", { className: "pad", textContent: "2+ zählt als 1,75 und 2− als 2,25." }),
       el("small", { className: "pad", textContent: "Jede Arbeit und jedes Quartal zählt mit seinem Anteil. Was noch keine Note hat, wird nicht mitgerechnet: Der Schnitt bezieht sich nur auf das, was schon fest ist." }),
@@ -1242,6 +1328,7 @@ function historySection(sub, box) {
 
 // ---------- Schnell-Eintrag ----------
 let quick = null;
+let codeOut = "", codeIn = "";
 function openQuick() {
   const subs = subsNow();
   if (!subs.length) { showToast("Lege zuerst Fächer an"); return; }
