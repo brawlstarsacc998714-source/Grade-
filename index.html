@@ -10,9 +10,9 @@
 <meta name="apple-mobile-web-app-title" content="Noten">
 <meta name="theme-color" content="#1f4e79">
 <style>
-:root{color-scheme:light;--bg:#f6f6f7;--card:#fff;--fg:#18181b;--muted:#71717a;--line:#e7e7ea;--soft:#efeff1;--acc:#1f4e79;--on-acc:#fff;--good:#1b7a3d;--mid:#9a6200;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1012;--card:#18191c;--fg:#ececee;--muted:#9a9aa2;--line:#2a2b30;--soft:#232428;--good:#6fd08c;--mid:#f0b94d;--bad:#ff8a80}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0f1012;--card:#18191c;--fg:#ececee;--muted:#9a9aa2;--line:#2a2b30;--soft:#232428;--good:#6fd08c;--mid:#f0b94d;--bad:#ff8a80}
+:root{color-scheme:light;--gl:34%;--bg:#f6f6f7;--card:#fff;--fg:#18181b;--muted:#71717a;--line:#e7e7ea;--soft:#efeff1;--acc:#1f4e79;--on-acc:#fff;--good:#1b7a3d;--mid:#9a6200;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--gl:64%;--bg:#0f1012;--card:#18191c;--fg:#ececee;--muted:#9a9aa2;--line:#2a2b30;--soft:#232428;--good:#6fd08c;--mid:#f0b94d;--bad:#ff8a80}}
+:root[data-theme=dark]{color-scheme:dark;--gl:64%;--bg:#0f1012;--card:#18191c;--fg:#ececee;--muted:#9a9aa2;--line:#2a2b30;--soft:#232428;--good:#6fd08c;--mid:#f0b94d;--bad:#ff8a80}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0 auto;max-width:32rem;padding:calc(1rem + env(safe-area-inset-top)) 1rem calc(5.5rem + env(safe-area-inset-bottom));background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,sans-serif}
 body.locked{overflow:hidden}
@@ -42,6 +42,7 @@ section+section{border-top:1px solid var(--line)}
 .head{display:flex;align-items:center;gap:.8rem;width:100%;padding:.8rem 0;background:none;text-align:left;border-radius:0}
 .tile{display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:.7rem;font-size:1.2rem;flex:none}
 .title{flex:1;min-width:0;overflow-wrap:anywhere}.title small{display:block;margin:0;color:var(--muted);font-size:.8rem}
+.right{display:flex;flex-direction:column;align-items:flex-end;flex:none}.right small{margin:0;font-size:.7rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .head strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
 .compact .head{padding:.45rem 0}.compact .tile{width:1.9rem;height:1.9rem;font-size:1rem}.compact .title small{display:none}
 .good{color:var(--good)}.mid{color:var(--mid)}.bad{color:var(--bad)}
@@ -185,9 +186,63 @@ const DEFAULT_KEYS = {
   punkte: [95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 33, 27, 20]
 };
 const DEFAULT_TH = { noten: [2.5, 4], punkte: [10, 5] };   // grün bis/ab, gelb bis/ab
-const KUNST = [{ id: "a", name: "Abgaben (6)", pct: 70 }, { id: "m", name: "Mündlich", pct: 30 }];
-const SPORT = [{ id: "p1", name: "Prüfung 1", pct: 40 }, { id: "p2", name: "Prüfung 2", pct: 40 }, { id: "m", name: "Mündlich", pct: 20 }];
-// [Name, Symbol, Farbe, besondere Kategorien, gehört zu "Meine 13"]
+// Plan pro Halbjahr: n schriftliche Leistungen teilen sich w %, mündlich (100 - w) % auf 2 Quartale
+const KUNST = { n: 6, w: 70, name: "Abgabe" };
+const SPORT = { n: 2, w: 80, name: "Prüfung" };
+function planCats(plan) {
+  const cats = [];
+  for (let i = 1; i <= plan.n; i++) cats.push({ id: "w" + i, name: plan.name + " " + i, pct: plan.w / plan.n });
+  const m = 100 - plan.w;
+  cats.push({ id: "q1", name: "Mündlich 1. Quartal", pct: m / 2 }, { id: "q2", name: "Mündlich 2. Quartal", pct: m / 2 });
+  return cats;
+}
+const validPlan = p => !!p && Number.isInteger(p.n) && p.n >= 0 && p.n <= 8 && p.w >= 0 && p.w <= 100 &&
+  typeof p.name === "string" && p.name.trim().length > 0 && p.name.length <= 20 && (p.n > 0 || p.w < 100);
+const planText = p => p.n ? p.n + " × " + p.name + " je " + pctText(p.w / p.n) + " %, mündlich 2 × " + pctText((100 - p.w) / 2) + " %" : "nur mündlich, 2 × 50 %";
+const pctText = x => (Math.round(x * 10) / 10).toString().replace(".", ",");
+// Plan ändern; scheitert, wenn dadurch Noten ihre Kategorie verlieren würden
+function setPlan(sub, plan) {
+  const cats = planCats(plan);
+  if (sub.grades.some(g => !cats.some(c => c.id === g.cat))) return false;
+  sub.plan = { n: plan.n, w: plan.w, name: plan.name.trim() }; sub.cats = cats; return true;
+}
+// Altes Fach (freie Kategorien) umstellen: schriftliche Noten der Reihe nach auf die Arbeiten, mündliche ins 1. Quartal
+function convertToPlan(sub, plan) {
+  const oral = new Set(sub.cats.filter(c => c.id === "m" || /münd/i.test(c.name)).map(c => c.id));
+  for (const h of [1, 2]) {
+    let i = 0;
+    for (const g of sub.grades.filter(x => x.half === h)) {
+      if (oral.has(g.cat) || plan.n === 0) g.cat = "q1";
+      else { i++; g.cat = "w" + Math.min(i, plan.n); }
+    }
+  }
+  sub.plan = { n: plan.n, w: plan.w, name: plan.name }; sub.cats = planCats(plan);
+}
+// Anteil der Halbjahresnote, für den schon Noten da sind (0–1); Jahr = Mittel beider Halbjahre
+function fixedShare(sub, view) {
+  const one = h => {
+    const total = sub.cats.reduce((a, c) => a + c.pct, 0);
+    if (!total) return 0;
+    const have = sub.cats.filter(c => c.pct > 0 && sub.grades.some(g => g.cat === c.id && g.half === h)).reduce((a, c) => a + c.pct, 0);
+    return have / total;
+  };
+  return view === 0 ? (one(1) + one(2)) / 2 : one(view);
+}
+// Farbton für eine Note: dunkelgrün (beste) über gelb und orange bis dunkelrot (schlechteste)
+function shade(v, sys) {
+  let t = sys === "noten" ? (v - 1) / 5 : (15 - v) / 15;
+  t = Math.min(1, Math.max(0, t));
+  const stops = [[0, 145], [0.2, 105], [0.4, 52], [0.6, 30], [0.8, 8], [1, 355]];
+  let h = 0;
+  for (let i = 1; i < stops.length; i++) if (t <= stops[i][0] + 1e-9) {
+    const [t0, h0] = stops[i - 1], [t1, h1] = stops[i];
+    const a = (t - t0) / (t1 - t0), dh = h1 < h0 - 180 ? h1 + 360 - h0 : h1 - h0;
+    h = (h0 + a * dh + 360) % 360; break;
+  }
+  const off = t <= 0.08 ? -6 : t >= 0.9 ? -6 : 0;
+  return { h: Math.round(h), off };
+}
+// [Name, Symbol, Farbe, besonderer Plan, gehört zu "Meine 13"]
 const CATALOG = [
   ["Deutsch","🔤","#dc2626",null,1],["Mathe","➗","#2563eb",null,1],["Englisch","🇬🇧","#4f46e5",null,1],
   ["Latein","📜","#b45309",null,1],["Geschichte","🏛️","#ca8a04",null,1],["Geographie","🌍","#059669",null,1],
@@ -197,27 +252,29 @@ const CATALOG = [
   ["Französisch","🇫🇷","#2563eb"],["Spanisch","🇪🇸","#dc2626"],["Informatik","💻","#0891b2"],
   ["Religion","⛪","#b45309"],["Philosophie","💭","#7c3aed"],["Theater","🎭","#db2777"],
   ["Wirtschaft","💶","#16a34a"],["Kunst","🖌️","#ea580c"]
-].map(([name, icon, color, cats, std]) => ({ name, icon, color, cats, std: !!std }));
+].map(([name, icon, color, plan, std]) => ({ name, icon, color, plan, std: !!std }));
 const catalogFind = name => CATALOG.find(c => c.name.toLowerCase() === String(name).trim().toLowerCase());
 
 const defaultCats = pctS => [{ id: "s", name: "Schriftlich", pct: pctS }, { id: "m", name: "Mündlich", pct: 100 - pctS }];
-const freshSettings = () => ({ dec: 2, defS: 40, confirm: true, showReport: true, showExtremes: true, compact: false,
+const freshSettings = () => ({ dec: 2, defS: 40, defN: 2, colors: "fine", showFixed: true, confirm: true, showReport: true, showExtremes: true, compact: false,
   th: { noten: [...DEFAULT_TH.noten], punkte: [...DEFAULT_TH.punkte] } });
-const freshState = () => ({ half5: "worse", v: 3, setup: false, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
+const freshState = () => ({ half5: "worse", v: 4, setup: false, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
   set: freshSettings(), keys: { noten: [...DEFAULT_KEYS.noten], punkte: [...DEFAULT_KEYS.punkte] }, data: { noten: [], punkte: [] } });
 
 // Neue Fächer anlegen; vorhandene (gleicher Name) bleiben unverändert
-function makeSubject(entry, defS, index) {
+function makeSubject(entry, defS, index, defN) {
   const c = catalogFind(entry.name);
+  const p = entry.plan || (c && c.plan) || { n: defN === undefined ? 2 : defN, w: defS, name: "Arbeit" };
+  const plan = { n: p.n, w: p.w, name: p.name };
   return { name: entry.name.trim().slice(0, 40), icon: entry.icon || (c ? c.icon : ICONS[0]),
     color: entry.color || (c ? c.color : PALETTE[index % PALETTE.length]), weight: 1, target: null, grades: [],
-    cats: (entry.cats || (c && c.cats) || defaultCats(defS)).map(x => ({ ...x })) };
+    plan, cats: planCats(plan) };
 }
-function addSubjects(subs, entries, defS) {
+function addSubjects(subs, entries, defS, defN) {
   let added = 0;
   for (const e of entries) {
     if (!e.name.trim() || subs.some(s => s.name.trim().toLowerCase() === e.name.trim().toLowerCase())) continue;
-    subs.push(makeSubject(e, defS, subs.length)); added++;
+    subs.push(makeSubject(e, defS, subs.length, defN)); added++;
   }
   return added;
 }
@@ -336,7 +393,7 @@ function gradeFromScore(got, max, key, sys) {
 // Prüft gespeicherte Daten (Version 1, 2 und 3); gibt saubere Daten oder null zurück
 function cleanData(d) {
   if (!d || typeof d !== "object" || !d.data) return null;
-  const old = d.v !== 2 && d.v !== 3;
+  const old = ![2, 3, 4].includes(d.v);
   const out = freshState();
   if (d.sys === "punkte") out.sys = "punkte";
   if ([0, 1, 2].includes(d.view)) out.view = d.view;
@@ -347,7 +404,9 @@ function cleanData(d) {
   const s = d.set && typeof d.set === "object" ? d.set : {};
   if ([1, 2].includes(s.dec)) out.set.dec = s.dec;
   if (s.defS >= 0 && s.defS <= 100) out.set.defS = +s.defS;
-  for (const k of ["confirm", "showReport", "showExtremes", "compact"]) if (typeof s[k] === "boolean") out.set[k] = s[k];
+  if (Number.isInteger(s.defN) && s.defN >= 0 && s.defN <= 8) out.set.defN = s.defN;
+  if (["fine", "simple", "off"].includes(s.colors)) out.set.colors = s.colors;
+  for (const k of ["confirm", "showReport", "showExtremes", "compact", "showFixed"]) if (typeof s[k] === "boolean") out.set[k] = s[k];
   for (const sys of ["noten", "punkte"]) {
     if (s.th && validTh(s.th[sys], sys)) out.set.th[sys] = [...s.th[sys]];
     if (d.keys && validKey(d.keys[sys], sys)) out.keys[sys] = [...d.keys[sys]];
@@ -366,17 +425,25 @@ function cleanData(d) {
           cats.push({ id: c.id, name: c.name.slice(0, 30), pct: +c.pct });
         }
       }
+      const c0 = catalogFind(sub.name);
+      let plan = validPlan(sub.plan) ? { n: sub.plan.n, w: +sub.plan.w, name: sub.plan.name.trim() } : null;
+      // Umstieg auf Version 4: Fächer ohne Noten bekommen das Arbeiten-Modell
+      if (!plan && d.v !== 4 && !sub.grades.length) {
+        const sm = cats.length === 2 && cats[0].id === "s" && cats[1].id === "m";
+        plan = c0 && c0.plan ? { ...c0.plan } : sm || c0 ? { n: 2, w: sm ? cats[0].pct : 40, name: "Arbeit" } : null;
+      }
+      if (plan) cats = planCats(plan);
       const grades = [];
       for (const g of sub.grades) {
         if (!g || !(g.value >= SYS[sys].min && g.value <= SYS[sys].max) || !(g.weight > 0) || !cats.some(c => c.id === g.cat)) return null;
         grades.push({ value: +g.value, weight: +g.weight, cat: g.cat, half: g.half === 2 ? 2 : 1 });
       }
-      const c = catalogFind(sub.name);
+      const c = c0;
       const [lo, hi] = sys === "noten" ? [1, 6] : [0, 15];
       out.data[sys].push({ name: sub.name.slice(0, 40), icon: ICONS.includes(sub.icon) ? sub.icon : ICONS[0],
         color: /^#[0-9a-f]{6}$/i.test(sub.color) ? sub.color : c ? c.color : PALETTE[idx % PALETTE.length],
         weight: sub.weight > 0 && sub.weight <= 10 ? +sub.weight : 1,
-        target: typeof sub.target === "number" && sub.target >= lo && sub.target <= hi ? sub.target : null, cats, grades });
+        target: typeof sub.target === "number" && sub.target >= lo && sub.target <= hi ? sub.target : null, plan, cats, grades });
     }
   }
   out.setup = d.setup === true || out.data.noten.length + out.data.punkte.length > 0;
@@ -395,6 +462,16 @@ const fmt = v => v === null ? "–" : v.toFixed(state.set.dec).replace(".", ",")
 const num = t => String(t).trim() === "" ? NaN : Number(String(t).trim().replace(",", "."));
 const subsNow = () => state.data[state.sys];
 const lv = v => level(v, state.sys, state.set.th[state.sys]);
+function paint(node, v) {
+  if (v === null || v === undefined) return node;
+  if (state.set.colors === "simple") node.classList.add(lv(v));
+  else if (state.set.colors === "fine") { const s = shade(v, state.sys); node.style.color = "hsl(" + s.h + " 72% calc(var(--gl) + " + s.off + "%))"; }
+  return node;
+}
+const nSel = (value, onpick) => {
+  const s = select([0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => [i, i === 0 ? "keine" : String(i)]), value);
+  s.onchange = () => onpick(+s.value); return s;
+};
 const fmtT = t => state.sys === "noten" ? t.toFixed(1).replace(".", ",") : String(t);
 const unit = () => state.sys === "punkte" ? " P." : "";
 
@@ -402,7 +479,7 @@ let raw = null;
 try { raw = localStorage.getItem(KEY); } catch (e) {}
 if (raw) {
   let c = null;
-  try { const p = JSON.parse(raw); c = cleanData(p); if (!c || p.v !== 3) localStorage.setItem(KEY + "-backup", raw); }
+  try { const p = JSON.parse(raw); c = cleanData(p); if (!c || p.v !== 4) localStorage.setItem(KEY + "-backup", raw); }
   catch (e) { try { localStorage.setItem(KEY + "-backup", raw); } catch (x) {} }
   if (c) state = c;
 }
@@ -499,14 +576,16 @@ function gradeSection(sub, box) {
     edit.setAttribute("aria-label", "Note bearbeiten");
     const del = btn("✕", () => { if (editing === g) editing = null; removeWithUndo(sub.grades, g, "Note in " + sub.name); });
     del.setAttribute("aria-label", "Note löschen");
-    list.append(el("li", null, el("b", { textContent: label(g.value, sys), className: lv(g.value) }),
+    list.append(el("li", null, paint(el("b", { textContent: label(g.value, sys) }), g.value),
       el("span", { textContent: cat.name + ", " + weightText(g.weight) + (state.view === 0 ? ", " + g.half + ". Hj." : "") }), edit, del));
   }
   if (!list.children.length) list.append(el("li", null, el("span", { textContent: "Noch keine Noten in diesem Zeitraum." })));
   const cur = sub.grades.includes(editing) ? editing : null;
   const val = el("input", { placeholder: sys === "noten" ? "z. B. 2-" : "z. B. 11", autocomplete: "off",
     inputMode: sys === "punkte" ? "numeric" : "text", value: cur ? label(cur.value, sys) : "" });
-  const cat = select(sub.cats.map(c => [c.id, c.name]), cur ? cur.cat : undefined);
+  const h0 = state.view || 1;
+  const free = sub.cats.find(c => c.pct > 0 && !sub.grades.some(g => g.cat === c.id && g.half === h0));
+  const cat = select(sub.cats.map(c => [c.id, c.name + " (" + pctText(c.pct) + " %)"]), cur ? cur.cat : free ? free.id : undefined);
   const w = weightSelect(cur && cur.weight);
   const half = select([[1, "1. Halbjahr"], [2, "2. Halbjahr"]], cur ? cur.half : state.view || 1);
   const err = el("p", { className: "err" });
@@ -570,29 +649,51 @@ function subjectSettings(sub, box) {
   d.append(row(field("Name", name), field("Symbol", icon)),
     row(field("Im Gesamtschnitt", weight), field("Zielschnitt", target)), tErr,
     el("h3", { textContent: "Farbe" }), swatches(PALETTE, sub.color, c => { sub.color = c; update(); }),
-    el("h3", { textContent: "Kategorien" }));
-  const sum = sub.cats.reduce((a, c) => a + c.pct, 0);
-  for (const c of sub.cats) {
-    const n = el("input", { value: c.name, maxLength: 30 });
-    n.onchange = () => { if (n.value.trim()) c.name = n.value.trim(); update(); };
-    const p = el("input", { value: c.pct, inputMode: "decimal" });
-    p.onchange = () => { const v = num(p.value); if (v >= 0 && v <= 100) c.pct = v; update(); };
-    const del = btn("✕", () => {
-      if (sub.grades.some(g => g.cat === c.id)) { alert("Diese Kategorie hat noch Noten. Lösche oder verschiebe sie zuerst."); return; }
-      removeWithUndo(sub.cats, c, "Kategorie " + c.name);
-    }, "ghost");
-    del.disabled = sub.cats.length === 1;
-    del.setAttribute("aria-label", "Kategorie löschen");
-    d.append(row(field("Kategorie", n), field("Anteil (= " + (sum ? Math.round(c.pct * 100 / sum) : 0) + " %)", p), del));
+    el("h3", { textContent: sub.plan ? "Aufteilung pro Halbjahr" : "Kategorien" }));
+  if (sub.plan) {
+    const perr = el("p", { className: "err" });
+    const apply = p => {
+      if (!validPlan(p)) { perr.textContent = "Bitte prüfe die Angaben (schriftlich 0–100 %)."; return; }
+      if (!setPlan(sub, p)) { perr.textContent = "In wegfallenden Leistungen stehen noch Noten. Verschiebe sie zuerst mit ✎."; n.value = sub.plan.n; return; }
+      update();
+    };
+    const n = nSel(sub.plan.n, v => apply({ ...sub.plan, n: v }));
+    const w = el("input", { value: sub.plan.w, inputMode: "decimal" });
+    w.onchange = () => apply({ ...sub.plan, w: num(w.value) });
+    const names = ["Arbeit", "Klausur", "Test", "Abgabe", "Prüfung"];
+    if (!names.includes(sub.plan.name)) names.push(sub.plan.name);
+    const nm = select(names.map(x => [x, x]), sub.plan.name);
+    nm.onchange = () => apply({ ...sub.plan, name: nm.value });
+    d.append(row(field("Anzahl schriftlich", n), field("Schriftlich %", w), field("Bezeichnung", nm)), perr,
+      el("small", { textContent: planText(sub.plan) }));
+  } else {
+    const sum = sub.cats.reduce((a, c) => a + c.pct, 0);
+    for (const c of sub.cats) {
+      const n = el("input", { value: c.name, maxLength: 30 });
+      n.onchange = () => { if (n.value.trim()) c.name = n.value.trim(); update(); };
+      const p = el("input", { value: c.pct, inputMode: "decimal" });
+      p.onchange = () => { const v = num(p.value); if (v >= 0 && v <= 100) c.pct = v; update(); };
+      const del = btn("✕", () => {
+        if (sub.grades.some(g => g.cat === c.id)) { alert("Diese Kategorie hat noch Noten. Lösche oder verschiebe sie zuerst."); return; }
+        removeWithUndo(sub.cats, c, "Kategorie " + c.name);
+      }, "ghost");
+      del.disabled = sub.cats.length === 1;
+      del.setAttribute("aria-label", "Kategorie löschen");
+      d.append(row(field("Kategorie", n), field("Anteil (= " + (sum ? Math.round(c.pct * 100 / sum) : 0) + " %)", p), del));
+    }
+    if (Math.abs(sum - 100) > 1e-9 && sum > 0) d.append(el("small", { textContent: "Die Anteile ergeben zusammen " + sum + ". Gerechnet wird mit dem Verhältnis." }));
+    d.append(row(btn("Auf Arbeiten-Modell umstellen", () => {
+      const p = { n: state.set.defN, w: state.set.defS, name: "Arbeit" };
+      if (!confirm("„" + sub.name + "“ umstellen auf: " + planText(p) + "? Schriftliche Noten werden der Reihe nach auf die Arbeiten verteilt, mündliche ins 1. Quartal. Prüfe sie danach mit ✎.")) return;
+      snapshotUndo("Umgestellt: " + sub.name); convertToPlan(sub, p); update();
+    })));
   }
-  if (Math.abs(sum - 100) > 1e-9 && sum > 0) d.append(el("small", { textContent: "Die Anteile ergeben zusammen " + sum + ". Gerechnet wird mit dem Verhältnis." }));
   const i = subs.indexOf(sub);
   const move = dir => { const j = i + dir; [subs[i], subs[j]] = [subs[j], subs[i]]; state.sort = "own"; update(); };
   const up = btn("↑ Nach oben", () => move(-1)), down = btn("↓ Nach unten", () => move(1));
   up.disabled = i === 0; down.disabled = i === subs.length - 1;
-  d.append(row(btn("+ Kategorie", () => {
-    sub.cats.push({ id: "c" + Date.now().toString(36), name: "Neue Kategorie", pct: 20 }); update();
-  }), up, down), row(btn("Fach löschen", () => {
+  const addCat = btn("+ Kategorie", () => { sub.cats.push({ id: "c" + Date.now().toString(36), name: "Neue Kategorie", pct: 20 }); update(); });
+  d.append(row(...(sub.plan ? [] : [addCat]), up, down), row(btn("Fach löschen", () => {
     if (!state.set.confirm || confirm("Fach „" + sub.name + "“ mit allen Noten aus beiden Halbjahren löschen?")) removeWithUndo(subs, sub, "Fach " + sub.name);
   }, "danger")));
   box.append(d);
@@ -606,9 +707,11 @@ function card(sub) {
   else if (state.set.showReport) meta.push("Zeugnis " + reportGrade(avg, state.sys, state.half5) + unit());
   if (sub.target !== null) meta.push("Ziel " + fmtT(sub.target) + (avg === null ? "" : reached(avg, sub.target, state.sys) ? " ✓" : " ✗"));
   if (sub.weight !== 1) meta.push("zählt " + weightText(sub.weight));
+  const right = el("span", { className: "right" }, paint(el("strong", { textContent: fmt(avg) }), avg));
+  if (state.set.showFixed) right.append(el("small", { textContent: Math.round(fixedShare(sub, state.view) * 100) + " % fest" }));
   head.append(tileIcon(sub),
     el("span", { className: "title" }, el("span", { textContent: sub.name }), el("small", { textContent: meta.join(" · ") })),
-    el("strong", { textContent: fmt(avg), className: lv(avg) }));
+    right);
   head.setAttribute("aria-expanded", open.has(sub));
   const box = el("section", null, head);
   if (open.has(sub)) { gradeSection(sub, box); wishSection(sub, box); subjectSettings(sub, box); }
@@ -646,11 +749,11 @@ function renderStats() {
   const count = subs.reduce((a, s) => a + inView(s.grades, v).length, 0);
   const rated = subs.map(s => [s, subjectAvg(s, v)]).filter(x => x[1] !== null)
     .sort((a, b) => (a[1] - b[1]) * (sys === "noten" ? 1 : -1));
-  const tile = (value, text, cls) => el("div", { className: "stat" }, el("b", { textContent: value, className: cls || "" }), el("span", { textContent: text }));
+  const tile = (value, text, v) => el("div", { className: "stat" }, paint(el("b", { textContent: value }), v), el("span", { textContent: text }));
   const total = totalAvg(subs, v);
   const kids = [
     seg([[1, "1. Halbjahr"], [2, "2. Halbjahr"], [0, "Jahr"]], v, x => { state.view = x; update(); }),
-    el("div", { className: "stats" }, tile(fmt(total), "Gesamtschnitt", lv(total)), tile(fmt(reportAvg(subs, v, sys, state.half5)), "Zeugnisschnitt"),
+    el("div", { className: "stats" }, tile(fmt(total), "Gesamtschnitt", total), tile(fmt(reportAvg(subs, v, sys, state.half5)), "Zeugnisschnitt"),
       tile(String(count), count === 1 ? "Note" : "Noten"), tile(rated.length + "/" + subs.length, "Fächer mit Noten"))
   ];
   if (!count) { kids.push(el("p", { className: "muted", textContent: "Trage Noten ein, dann erscheint hier deine Statistik." })); $("statsBody").replaceChildren(...kids); return; }
@@ -665,7 +768,7 @@ function renderStats() {
   for (const [s, a] of rated) {
     const share = sys === "noten" ? (6 - a) / 5 : a / 15;
     const fill = el("i"); fill.style.width = Math.max(3, share * 100) + "%"; fill.style.background = s.color;
-    rankBox.append(el("div", { className: "bar" }, el("span", { textContent: s.icon + " " + s.name }), el("div", { className: "track" }, fill), el("b", { textContent: fmt(a), className: lv(a) })));
+    rankBox.append(el("div", { className: "bar" }, el("span", { textContent: s.icon + " " + s.name }), el("div", { className: "track" }, fill), paint(el("b", { textContent: fmt(a) }), a)));
   }
   kids.push(el("h2", { textContent: "Notenverteilung" }), distBox, el("h2", { textContent: "Fächer im Vergleich" }), rankBox);
   const withTarget = subs.filter(s => s.target !== null);
@@ -736,6 +839,8 @@ function renderSettings() {
     if (validTh(t, sys)) { s.th[sys] = t; update(); }
     else thErr.textContent = sys === "noten" ? "Grün muss besser (kleiner) sein als Gelb, beides von 1 bis 6." : "Grün muss größer sein als Gelb, beides von 0 bis 15.";
   };
+  const colors = select([["fine", "fein abgestuft"], ["simple", "3 Farben"], ["off", "aus"]], s.colors);
+  colors.onchange = () => { s.colors = colors.value; update(); };
   const theme = select([["auto", "wie das Gerät"], ["light", "hell"], ["dark", "dunkel"]], state.theme); theme.onchange = () => { state.theme = theme.value; update(); };
   const sort = select([["own", "eigene"], ["az", "A–Z"], ["best", "beste zuerst"], ["worst", "schwächste zuerst"]], state.sort);
   sort.onchange = () => { state.sort = sort.value; update(); };
@@ -752,21 +857,29 @@ function renderSettings() {
   $("settingsBody").replaceChildren(
     group("Fächer",
       item("Schnelleinrichtung", btn("Fächer auswählen", openSetup, "primary"), "Fächer aus einer Liste anklicken und anlegen"),
-      item("Neue Fächer: schriftlich in %", defS, "Rest zählt mündlich (gerade " + (100 - s.defS) + " %)"),
       item("Reihenfolge", sort)),
+    group("Arbeiten pro Halbjahr",
+      item("Neue Fächer: Arbeiten", nSel(s.defN, n => { s.defN = n; update(); })),
+      item("Neue Fächer: schriftlich in %", defS, "Mündlich " + (100 - s.defS) + " %, je Quartal " + pctText((100 - s.defS) / 2) + " %"),
+      ...subsNow().map(x => x.plan
+        ? item(x.icon + " " + x.name, nSel(x.plan.n, n => { if (!setPlan(x, { ...x.plan, n })) { alert("In wegfallenden Leistungen von " + x.name + " stehen noch Noten. Verschiebe sie zuerst mit ✎."); render(); return; } update(); }), planText(x.plan))
+        : item(x.icon + " " + x.name, btn("Umstellen", () => { tab = "grades"; open.add(x); if (!panels.has(x)) panels.set(x, new Set()); panels.get(x).add("set"); render(); }), "eigene Kategorien, im Fach umstellen")),
+      el("small", { className: "pad", textContent: "Gilt für jedes Halbjahr. Schriftlich und mündlich änderst du pro Fach unter „Fach einstellen“." })),
     group("Notensystem",
       el("div", { className: "item" }, seg([["noten", "Noten 1–6"], ["punkte", "Punkte 0–15"]], sys, v => { state.sys = v; editing = null; update(); renderKey(); })),
       el("small", { className: "pad", textContent: "Beide Systeme haben eigene Fächer und Noten. Es wird nichts umgerechnet." })),
     group("Berechnung",
       item("Bei genau ,5 runden", half5, "z. B. 2,50 → " + (state.half5 === "worse" ? "3" : "2")),
       item("Nachkommastellen", dec),
-      item(sys === "noten" ? "Grün bis Schnitt" : "Grün ab Punkten", thA),
-      item(sys === "noten" ? "Gelb bis Schnitt" : "Gelb ab Punkten", thB, "Alles andere wird rot"), thErr,
+      item("Notenfarben", colors, s.colors === "fine" ? "von Dunkelgrün bis Dunkelrot" : ""),
+      ...(s.colors === "simple" ? [item(sys === "noten" ? "Grün bis Schnitt" : "Grün ab Punkten", thA),
+        item(sys === "noten" ? "Gelb bis Schnitt" : "Gelb ab Punkten", thB, "Alles andere wird rot"), thErr] : []),
       el("small", { className: "pad", textContent: "Den Notenschlüssel für Punkte → Note stellst du im Rechner ein." })),
     group("Aussehen",
       item("Design", theme),
       el("div", { className: "item col" }, el("span", { textContent: "Hauptfarbe" }), swatches(ACCENTS, state.color, c => { state.color = c; update(); })),
       item("Zeugnisnote anzeigen", toggle(s.showReport, setFlag("showReport"))),
+      item("Festen Anteil anzeigen", toggle(s.showFixed, setFlag("showFixed")), "„% fest“ rechts in jeder Fachzeile"),
       item("Stärkstes/schwächstes Fach anzeigen", toggle(s.showExtremes, setFlag("showExtremes"))),
       item("Kompakte Liste", toggle(s.compact, setFlag("compact")))),
     group("Verhalten",
@@ -785,7 +898,8 @@ function renderSettings() {
       }, "danger"))),
     group("So wird gerechnet",
       el("small", { className: "pad", textContent: "2+ zählt als 1,75 und 2− als 2,25." }),
-      el("small", { className: "pad", textContent: "Pro Fach zählt jede Kategorie mit ihrem Anteil. Kategorien ohne Noten werden nicht mitgerechnet." }),
+      el("small", { className: "pad", textContent: "Jede Arbeit und jedes Quartal zählt mit seinem Anteil. Was noch keine Note hat, wird nicht mitgerechnet: Der Schnitt bezieht sich nur auf das, was schon fest ist." }),
+      el("small", { className: "pad", textContent: "„% fest“ zeigt, welcher Anteil der Halbjahresnote schon durch Noten feststeht. Bei „Jahr“ ist es der Mittelwert beider Halbjahre." }),
       el("small", { className: "pad", textContent: "Der Gesamtschnitt rechnet alle Fächer mit Noten zusammen, gewichtet nach „Im Gesamtschnitt“. Der Zeugnisschnitt nutzt die gerundeten Zeugnisnoten." }),
       el("small", { className: "pad", textContent: "Deine Schule kann anders rechnen oder runden." })));
 }
@@ -799,7 +913,7 @@ function exportData() {
 function openSetup() {
   const subs = subsNow();
   const have = new Set(subs.map(s => s.name.toLowerCase()));
-  wiz = { sys: state.sys, defS: state.set.defS, custom: [],
+  wiz = { sys: state.sys, defS: state.set.defS, defN: state.set.defN, custom: [],
     picked: new Set(have.size ? [] : CATALOG.filter(c => c.std).map(c => c.name)) };
   renderSetup();
 }
@@ -816,7 +930,7 @@ function renderSetup() {
     const b = btn("", () => { if (exists) return; on ? wiz.picked.delete(c.name) : wiz.picked.add(c.name); renderSetup(); }, "chip");
     b.append(el("span", { textContent: c.icon }), el("span", { textContent: c.name }));
     if (exists) b.append(el("small", { textContent: "vorhanden" }));
-    else if (c.cats) b.append(el("small", { textContent: c.cats.map(x => x.pct).join("/") }));
+    else if (c.plan) b.append(el("small", { textContent: (c.plan.n + " " + c.plan.name + (c.plan.n === 1 ? "" : "n")).replace("Prüfungn", "Prüfungen") }));
     b.setAttribute("aria-pressed", on);
     b.style.setProperty("--c", c.color);
     b.disabled = exists;
@@ -846,15 +960,16 @@ function renderSetup() {
       btn("Alle", () => { all.forEach(c => wiz.picked.add(c.name)); renderSetup(); }),
       btn("Keine", () => { wiz.picked.clear(); renderSetup(); })),
     chips, addCustom,
-    el("h2", { textContent: "3. Gewichtung normaler Fächer" }),
-    el("div", { className: "box" }, item("Schriftlich in %", defS, "Mündlich: " + (100 - wiz.defS) + " %. Kunst Film und Sport haben eigene Kategorien.")),
+    el("h2", { textContent: "3. Arbeiten und Gewichtung" }),
+    el("div", { className: "box" }, item("Arbeiten pro Halbjahr", nSel(wiz.defN, n => { wiz.defN = n; renderSetup(); })),
+      item("Schriftlich in %", defS, planText({ n: wiz.defN, w: wiz.defS, name: "Arbeit" }) + ". Kunst Film und Sport haben eigene Werte.")),
     el("div", { className: "sheet-foot" }, btn(state.setup ? "Abbrechen" : "Überspringen", () => { state.setup = true; wiz = null; update(); }), done)));
 }
 function finishSetup() {
   state.sys = wiz.sys;
-  state.set.defS = wiz.defS;
+  state.set.defS = wiz.defS; state.set.defN = wiz.defN;
   const entries = [...wiz.picked].map(n => catalogFind(n) || { name: n });
-  const added = addSubjects(state.data[state.sys], entries, wiz.defS);
+  const added = addSubjects(state.data[state.sys], entries, wiz.defS, wiz.defN);
   state.setup = true; wiz = null; tab = "grades";
   update(); renderKey(); scrollTo(0, 0);
   if (added) showToast(added + (added === 1 ? " Fach" : " Fächer") + " angelegt");
@@ -916,7 +1031,7 @@ $("newSubject").onsubmit = e => {
   const subs = subsNow();
   if (subs.some(s => s.name.toLowerCase() === name.toLowerCase())) { showToast("„" + name + "“ gibt es schon"); return; }
   const icon = $("subjectIcon").value;
-  const sub = makeSubject({ name, icon: icon === "auto" ? null : icon }, state.set.defS, subs.length);
+  const sub = makeSubject({ name, icon: icon === "auto" ? null : icon }, state.set.defS, subs.length, state.set.defN);
   subs.push(sub); open.add(sub);
   $("subjectName").value = ""; $("addBox").open = false; update();
 };
