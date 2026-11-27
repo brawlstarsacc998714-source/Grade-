@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notenrechner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Noten">
+<meta name="theme-color" content="#1f4e79">
+<style>
+:root{color-scheme:light dark;--bg:#f2f4f7;--card:#fff;--fg:#17212b;--line:#cfd6df;--acc:#1f4e79;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#11161c;--card:#1b232c;--fg:#e8edf2;--line:#35414e;--acc:#3d7ab5;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:34rem;padding:1rem;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
+h1{font-size:1.4rem;margin:.2rem 0 1rem}h3{margin:1rem 0 .4rem;font-size:1rem}
+button,input,select,.file{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:.5rem;padding:.55rem .7rem;background:var(--card);color:var(--fg)}
+button,.file{cursor:pointer}
+form button,[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.switch{display:flex;gap:.5rem}.switch button{flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.8rem;margin:.7rem 0}
+.big{font-size:2.4rem;font-weight:700;display:block}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;margin:.5rem 0}
+label{display:flex;flex-direction:column;font-size:.8rem;gap:.2rem;flex:1;min-width:8.5rem}
+label input,label select{width:100%}
+.head{display:flex;justify-content:space-between;gap:1rem;width:100%;border:0;padding:0;font-size:1.15rem;text-align:left;overflow-wrap:anywhere}
+ul{list-style:none;padding:0}li{display:flex;gap:.7rem;align-items:center;border-bottom:1px solid var(--line);padding:.3rem 0}
+li b{min-width:2.5rem}li span{flex:1}
+.err,.danger,#warn{color:var(--bad)}.err:empty,.result:empty{display:none}.result{font-weight:600}
+label.file{flex:none;min-width:0;font-size:16px}.file input{display:none}
+small{display:block;margin-top:1rem;opacity:.75}
+</style>
+</head>
+<body>
+<h1>Notenrechner</h1>
+<div class="switch" role="group" aria-label="Notensystem">
+  <button type="button" data-sys="noten">Noten 1–6</button>
+  <button type="button" data-sys="punkte">Punkte 0–15</button>
+</div>
+<p id="warn" hidden>Achtung: Dein Browser speichert gerade nichts.</p>
+<div class="card">Gesamtschnitt (alle Fächer gleich gewichtet)<span class="big" id="total">–</span></div>
+<form id="newSubject" class="row">
+  <label>Neues Fach<input id="subjectName" maxlength="40" placeholder="z. B. Mathe"></label>
+  <button>Hinzufügen</button>
+</form>
+<div id="subjects"></div>
+<h3>Sicherung</h3>
+<div class="row">
+  <button type="button" id="export">Exportieren</button>
+  <label class="file" style="flex:0">Importieren<input type="file" id="import" accept=".json,application/json"></label>
+</div>
+<small>Beide Notensysteme haben eigene Fächer und Noten, es wird nichts umgerechnet. 2+ zählt als 1,75 und 2− als 2,25. Deine Schule kann anders rechnen oder runden.</small>
+<script>
+// Reine Rechenlogik (ohne Oberfläche)
+const SYS = {
+  noten:  { name: "Noten 1–6",   min: 0.75, max: 6,  better: "low" },
+  punkte: { name: "Punkte 0–15", min: 0,    max: 15, better: "high" }
+};
+function parseGrade(text, sys) {
+  const t = String(text).trim().replace(",", ".").replace("−", "-").replace("–", "-");
+  let v = null, m;
+  if (sys === "noten" && (m = t.match(/^([1-6])([+-])$/))) v = +m[1] + (m[2] === "+" ? -0.25 : 0.25);
+  else if (sys === "punkte") { if (/^\d{1,2}$/.test(t)) v = +t; }
+  else if (/^\d(\.\d{1,2})?$/.test(t)) v = +t;
+  if (v === null || v < SYS[sys].min || v > SYS[sys].max) return null;
+  return v;
+}
+function catAvg(grades, cat) {
+  let s = 0, w = 0;
+  for (const g of grades) if (g.cat === cat) { s += g.value * g.weight; w += g.weight; }
+  return w ? { s, w, avg: s / w } : null;
+}
+function subjectAvg(sub) {
+  let sum = 0, pct = 0;
+  for (const [cat, p] of [["s", sub.pctS], ["m", 100 - sub.pctS]]) {
+    const a = catAvg(sub.grades, cat);
+    if (a && p > 0) { sum += a.avg * p; pct += p; }
+  }
+  return pct ? sum / pct : null;
+}
+// Welche Note wird mindestens gebraucht, um "target" zu erreichen?
+function neededGrade(sub, cat, weight, target, sys) {
+  const pct = { s: sub.pctS, m: 100 - sub.pctS };
+  if (!(pct[cat] > 0)) return { status: "nocount" };
+  const other = cat === "s" ? "m" : "s";
+  const mine = catAvg(sub.grades, cat) || { s: 0, w: 0 };
+  const o = pct[other] > 0 ? catAvg(sub.grades, other) : null;
+  const total = pct[cat] + (o ? pct[other] : 0);
+  const catNeeded = (target * total - (o ? o.avg * pct[other] : 0)) / pct[cat];
+  const x = (catNeeded * (mine.w + weight) - mine.s) / weight;
+  const e = 1e-9;
+  if (sys === "punkte") {
+    if (x > 15 + e) return { status: "impossible" };
+    if (x <= e) return { status: "any" };
+    return { status: "ok", value: Math.ceil(x - e) };
+  }
+  if (x < 0.75 - e) return { status: "impossible" };
+  if (x >= 6 - e) return { status: "any" };
+  return { status: "ok", value: Math.floor(x * 4 + e) / 4 };
+}
+function label(v, sys) {
+  if (sys === "punkte") return String(v);
+  const base = Math.round(v), d = v - base;
+  if (Math.abs(d) < 1e-9) return String(base);
+  if (Math.abs(d + 0.25) < 1e-9) return base + "+";
+  if (Math.abs(d - 0.25) < 1e-9) return base + "−";
+  return String(v).replace(".", ",");
+}
+// Prüft eine Sicherungsdatei; gibt saubere Daten oder null zurück
+function cleanData(d) {
+  if (!d || typeof d !== "object" || !d.data) return null;
+  const out = { sys: d.sys === "punkte" ? "punkte" : "noten", data: { noten: [], punkte: [] } };
+  for (const sys of ["noten", "punkte"]) {
+    if (!Array.isArray(d.data[sys])) return null;
+    for (const s of d.data[sys]) {
+      if (!s || typeof s.name !== "string" || !Array.isArray(s.grades)) return null;
+      if (!(s.pctS >= 0 && s.pctS <= 100)) return null;
+      const grades = [];
+      for (const g of s.grades) {
+        if (!g || !(g.value >= SYS[sys].min && g.value <= SYS[sys].max) || !(g.weight > 0) || !["s", "m"].includes(g.cat)) return null;
+        grades.push({ value: +g.value, weight: +g.weight, cat: g.cat });
+      }
+      out.data[sys].push({ name: s.name.slice(0, 40), pctS: +s.pctS, grades });
+    }
+  }
+  return out;
+}
+
+const KEY = "notenrechner-v1";
+let state = { sys: "noten", data: { noten: [], punkte: [] } };
+let storageOk = true;
+try { const c = cleanData(JSON.parse(localStorage.getItem(KEY))); if (c) state = c; } catch (e) {}
+const open = new Set();
+const $ = id => document.getElementById(id);
+const fmt = v => v === null ? "–" : v.toFixed(2).replace(".", ",");
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); storageOk = true; } catch (e) { storageOk = false; }
+  $("warn").hidden = storageOk;
+}
+function el(tag, props, ...kids) {
+  const n = Object.assign(document.createElement(tag), props || {});
+  n.append(...kids);
+  return n;
+}
+function select(opts) {
+  const s = el("select");
+  for (const [v, t] of opts) s.append(el("option", { value: v, textContent: t }));
+  return s;
+}
+const field = (text, input) => el("label", null, text, input);
+const cats = () => select([["s", "Schriftlich"], ["m", "Mündlich"]]);
+const weights = () => select([["1", "einfach"], ["2", "doppelt"], ["0.5", "halb"], ["3", "dreifach"]]);
+const weightText = w => ({ 0.5: "halb", 1: "einfach", 2: "doppelt", 3: "dreifach" }[w] || w + "×");
+
+function card(sub, i) {
+  const sys = state.sys;
+  const head = el("button", { className: "head", type: "button" },
+    el("span", { textContent: sub.name }), el("strong", { textContent: fmt(subjectAvg(sub)) }));
+  head.setAttribute("aria-expanded", open.has(sub));
+  head.onclick = () => { open.has(sub) ? open.delete(sub) : open.add(sub); render(); };
+  const box = el("section", { className: "card" }, head);
+  if (!open.has(sub)) return box;
+
+  const list = el("ul");
+  sub.grades.forEach((g, j) => {
+    const del = el("button", { type: "button", className: "x", textContent: "✕" });
+    del.setAttribute("aria-label", "Note löschen");
+    del.onclick = () => { sub.grades.splice(j, 1); save(); render(); };
+    list.append(el("li", null, el("b", { textContent: label(g.value, sys) }),
+      el("span", { textContent: (g.cat === "s" ? "schriftlich" : "mündlich") + ", " + weightText(g.weight) }), del));
+  });
+
+  const val = el("input", { placeholder: sys === "noten" ? "z. B. 2-" : "z. B. 11", autocomplete: "off",
+    inputMode: sys === "punkte" ? "numeric" : "text" });
+  const cat = cats(), w = weights(), err = el("p", { className: "err" });
+  const add = el("form", { className: "row" }, field("Note", val), field("Art", cat), field("Zählt", w),
+    el("button", { textContent: "Eintragen" }));
+  add.onsubmit = e => {
+    e.preventDefault();
+    const v = parseGrade(val.value, sys);
+    if (v === null) { err.textContent = sys === "noten" ? "Bitte eine Note von 1 bis 6 eingeben (auch 2+, 2- oder 2,5)." : "Bitte ganze Punkte von 0 bis 15 eingeben."; return; }
+    sub.grades.push({ value: v, cat: cat.value, weight: +w.value }); save(); render();
+  };
+
+  const pct = el("input", { type: "number", min: 0, max: 100, value: sub.pctS, inputMode: "numeric" });
+  const pctInfo = el("span", { textContent: "Mündlich: " + (100 - sub.pctS) + " %" });
+  pct.onchange = () => {
+    const v = Number(pct.value);
+    if (pct.value !== "" && v >= 0 && v <= 100) { sub.pctS = v; save(); }
+    render();
+  };
+
+  const target = el("input", { placeholder: sys === "noten" ? "z. B. 2,0" : "z. B. 11", inputMode: "decimal" });
+  const wcat = cats(), ww = weights(), out = el("p", { className: "result" });
+  const wish = el("form", { className: "row" }, field("Wunschschnitt", target), field("Nächste Note", wcat),
+    field("Zählt", ww), el("button", { textContent: "Berechnen" }));
+  wish.onsubmit = e => {
+    e.preventDefault();
+    const t = Number(target.value.trim().replace(",", "."));
+    const [lo, hi] = sys === "noten" ? [1, 6] : [0, 15];
+    if (target.value.trim() === "" || !(t >= lo && t <= hi)) { out.textContent = "Bitte einen Wert von " + lo + " bis " + hi + " eingeben."; return; }
+    const r = neededGrade(sub, wcat.value, +ww.value, t, sys);
+    out.textContent =
+      r.status === "nocount" ? "Diese Art zählt bei diesem Fach 0 %." :
+      r.status === "impossible" ? "Mit nur einer weiteren Note nicht erreichbar." :
+      r.status === "any" ? "Jede Note reicht dafür." :
+      sys === "noten" ? "Du brauchst mindestens eine " + label(r.value, sys) + "." :
+      "Du brauchst mindestens " + r.value + " Punkte.";
+  };
+
+  const remove = el("button", { type: "button", className: "danger", textContent: "Fach löschen" });
+  remove.onclick = () => {
+    if (confirm("Fach „" + sub.name + "“ mit allen Noten löschen?")) { state.data[sys].splice(i, 1); save(); render(); }
+  };
+
+  box.append(list, add, err,
+    el("div", { className: "row" }, field("Schriftlich zählt (%)", pct), pctInfo),
+    el("h3", { textContent: "Wunschnote" }), wish, out, remove);
+  return box;
+}
+
+function render() {
+  const subs = state.data[state.sys];
+  for (const b of document.querySelectorAll("[data-sys]")) b.setAttribute("aria-pressed", b.dataset.sys === state.sys);
+  const avgs = subs.map(subjectAvg).filter(v => v !== null);
+  $("total").textContent = fmt(avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null);
+  $("subjects").replaceChildren(...(subs.length ? subs.map(card) : [el("p", { textContent: "Noch keine Fächer. Lege oben dein erstes Fach an." })]));
+}
+
+for (const b of document.querySelectorAll("[data-sys]")) b.onclick = () => { state.sys = b.dataset.sys; save(); render(); };
+$("newSubject").onsubmit = e => {
+  e.preventDefault();
+  const name = $("subjectName").value.trim();
+  if (!name) return;
+  const sub = { name, pctS: 50, grades: [] };
+  state.data[state.sys].push(sub); open.add(sub);
+  $("subjectName").value = ""; save(); render();
+};
+$("export").onclick = () => {
+  const a = el("a", { download: "noten-sicherung.json",
+    href: URL.createObjectURL(new Blob([JSON.stringify(state)], { type: "application/json" })) });
+  document.body.append(a); a.click(); a.remove();
+};
+$("import").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  let c = null;
+  try { c = cleanData(JSON.parse(await file.text())); } catch (x) {}
+  e.target.value = "";
+  if (!c) { alert("Diese Datei ist keine gültige Sicherung."); return; }
+  if (confirm("Aktuelle Noten durch die Sicherung ersetzen?")) { state = c; open.clear(); save(); render(); }
+};
+render();
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
+
+</script>
+</body>
+</html>
