@@ -37,6 +37,15 @@ label.file{flex:none;min-width:0;font-size:16px}.file input{display:none}
 small{display:block;margin-top:1rem;opacity:.75}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:.4rem;justify-content:center;padding:.5rem .5rem calc(.5rem + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
 nav button{flex:1;max-width:11rem;padding-inline:.2rem;font-size:14px}
+.report{font-size:.9rem;margin-top:.3rem}
+#undo{position:fixed;left:.5rem;right:.5rem;bottom:calc(4.8rem + env(safe-area-inset-bottom));max-width:33rem;margin:auto;display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.5rem .8rem;background:var(--card);border:1px solid var(--line);border-radius:.8rem;box-shadow:0 3px 12px #0004}
+body:has(#undo:not([hidden])){padding-bottom:calc(10rem + env(safe-area-inset-bottom))}
+#print{display:none}
+@media print{
+  body{max-width:none;padding:0;background:#fff;color:#000}
+  body>*{display:none!important}body>#print{display:block!important}
+  table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #999;padding:4px;text-align:left;overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
@@ -85,6 +94,10 @@ nav button{flex:1;max-width:11rem;padding-inline:.2rem;font-size:14px}
     <label>Design<select id="theme"><option value="auto">wie das Gerät</option><option value="light">hell</option><option value="dark">dunkel</option></select></label>
     <label>Hauptfarbe<input type="color" id="color"></label>
   </div>
+  <h2>Zeugnisnote</h2>
+  <div class="row"><label>Bei genau ,5 runden zur<select id="half5"><option value="worse">schlechteren Note</option><option value="better">besseren Note</option></select></label></div>
+  <h2>Drucken</h2>
+  <div class="row"><button type="button" id="doPrint">Drucken / als PDF speichern</button></div>
   <h2>Sicherung</h2>
   <div class="row">
     <button type="button" id="export">Exportieren</button>
@@ -97,6 +110,9 @@ nav button{flex:1;max-width:11rem;padding-inline:.2rem;font-size:14px}
   <small>Farben: grün bis 2,5 (ab 10 Punkten), gelb bis 4,0 (ab 5 Punkten), sonst rot.</small>
   <small>Deine Schule kann anders rechnen oder runden.</small>
 </main>
+
+<div id="undo" hidden role="status"><span id="undoText"></span><button type="button" class="primary" id="undoButton">Rückgängig</button></div>
+<div id="print"></div>
 
 <nav aria-label="Menü">
   <button type="button" data-tab="grades">📚 Noten</button>
@@ -112,7 +128,7 @@ const DEFAULT_KEYS = {
   punkte: [95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 33, 27, 20]
 };
 const defaultCats = pctS => [{ id: "s", name: "Schriftlich", pct: pctS }, { id: "m", name: "Mündlich", pct: 100 - pctS }];
-const freshState = () => ({ v: 2, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
+const freshState = () => ({ half5: "worse", v: 2, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
   keys: { noten: [...DEFAULT_KEYS.noten], punkte: [...DEFAULT_KEYS.punkte] }, data: { noten: [], punkte: [] } });
 
 function parseGrade(text, sys) {
@@ -180,6 +196,14 @@ function level(v, sys) {
   if (sys === "noten") return v <= 2.5 ? "good" : v <= 4 ? "mid" : "bad";
   return v >= 10 ? "good" : v >= 5 ? "mid" : "bad";
 }
+// Gerundete Zeugnisnote; half5 entscheidet nur bei genau ,5
+function reportGrade(avg, sys, half5) {
+  if (avg === null) return null;
+  const low = Math.floor(avg + 1e-9);
+  let r = Math.round(avg);
+  if (Math.abs(avg - low - 0.5) < 1e-9) r = (half5 === "better") === (sys === "noten") ? low : low + 1;
+  return sys === "noten" ? Math.min(6, Math.max(1, r)) : Math.min(15, Math.max(0, r));
+}
 // key: Mindest-Prozent je Stufe, beste Stufe zuerst
 function validKey(key, sys) {
   return Array.isArray(key) && key.length === DEFAULT_KEYS[sys].length &&
@@ -200,6 +224,7 @@ function cleanData(d) {
   if (d.sys === "punkte") out.sys = "punkte";
   if ([0, 1, 2].includes(d.view)) out.view = d.view;
   if (["own", "best", "worst"].includes(d.sort)) out.sort = d.sort;
+  if (d.half5 === "better") out.half5 = "better";
   if (["auto", "light", "dark"].includes(d.theme)) out.theme = d.theme;
   if (/^#[0-9a-f]{6}$/i.test(d.color)) out.color = d.color;
   for (const sys of ["noten", "punkte"]) {
@@ -254,6 +279,13 @@ function save() {
   $("warn").hidden = ok;
 }
 const update = () => { save(); render(); };
+const undoStack = [];
+function removeWithUndo(list, item, what) {
+  const i = list.indexOf(item);
+  list.splice(i, 1);
+  undoStack.push({ what, restore: () => list.splice(i, 0, item) });
+  update();
+}
 function el(tag, props, ...kids) {
   const n = Object.assign(document.createElement(tag), props || {});
   n.append(...kids);
@@ -283,7 +315,7 @@ function gradeSection(sub, box) {
     const cat = sub.cats.find(c => c.id === g.cat);
     const edit = btn("✎", () => { editing = g; render(); });
     edit.setAttribute("aria-label", "Note bearbeiten");
-    const del = btn("✕", () => { sub.grades.splice(sub.grades.indexOf(g), 1); if (editing === g) editing = null; update(); });
+    const del = btn("✕", () => { if (editing === g) editing = null; removeWithUndo(sub.grades, g, "Note in " + sub.name); });
     del.setAttribute("aria-label", "Note löschen");
     list.append(el("li", null, el("b", { textContent: label(g.value, sys), className: level(g.value, sys) }),
       el("span", { textContent: cat.name + ", " + weightText(g.weight) + (state.view === 0 ? ", " + g.half + ". Hj." : "") }), edit, del));
@@ -349,7 +381,7 @@ function subjectSettings(sub, box) {
     p.onchange = () => { const v = num(p.value); if (v >= 0 && v <= 100) c.pct = v; update(); };
     const del = btn("✕", () => {
       if (sub.grades.some(g => g.cat === c.id)) { alert("Diese Kategorie hat noch Noten. Lösche oder verschiebe sie zuerst."); return; }
-      sub.cats.splice(sub.cats.indexOf(c), 1); update();
+      removeWithUndo(sub.cats, c, "Kategorie " + c.name);
     });
     del.disabled = sub.cats.length === 1;
     del.setAttribute("aria-label", "Kategorie löschen");
@@ -359,7 +391,7 @@ function subjectSettings(sub, box) {
     sub.cats.push({ id: "c" + Date.now().toString(36), name: "Neue Kategorie", pct: 20 }); update();
   }), btn("Fach löschen", () => {
     const subs = state.data[state.sys];
-    if (confirm("Fach „" + sub.name + "“ mit allen Noten aus beiden Halbjahren löschen?")) { subs.splice(subs.indexOf(sub), 1); update(); }
+    if (confirm("Fach „" + sub.name + "“ mit allen Noten aus beiden Halbjahren löschen?")) { removeWithUndo(subs, sub, "Fach " + sub.name); }
   }, "danger")));
   box.append(d);
 }
@@ -370,7 +402,10 @@ function card(sub) {
   head.append(el("span", { textContent: sub.icon + " " + sub.name + (sub.weight !== 1 ? " (" + weightText(sub.weight) + ")" : "") }),
     el("strong", { textContent: fmt(avg), className: level(avg, state.sys) }));
   head.setAttribute("aria-expanded", open.has(sub));
+  const report = reportGrade(avg, state.sys, state.half5);
   const box = el("section", { className: "card " + level(avg, state.sys) + "-edge" }, head);
+  if (report !== null) box.append(el("div", { className: "report",
+    textContent: "Zeugnisnote (gerundet): " + report + (state.sys === "punkte" ? " Punkte" : "") }));
   if (open.has(sub)) { gradeSection(sub, box); wishSection(sub, box); subjectSettings(sub, box); }
   return box;
 }
@@ -411,6 +446,9 @@ function render() {
   $("sort").value = state.sort;
   $("subjects").replaceChildren(...(shown.length ? shown.map(card) : [el("p", { textContent: "Noch keine Fächer. Lege oben dein erstes Fach an." })]));
 
+  $("undo").hidden = !undoStack.length;
+  if (undoStack.length) $("undoText").textContent = "Gelöscht: " + undoStack[undoStack.length - 1].what;
+  $("half5").value = state.half5;
   $("theme").value = state.theme;
   $("color").value = state.color;
 }
@@ -466,9 +504,28 @@ $("import").onchange = async e => {
   try { c = cleanData(JSON.parse(await file.text())); } catch (x) {}
   e.target.value = "";
   if (!c) { alert("Diese Datei ist keine gültige Sicherung."); return; }
-  if (confirm("Aktuelle Noten durch die Sicherung ersetzen?")) { state = c; open.clear(); editing = null; update(); renderKey(); }
+  if (confirm("Aktuelle Noten durch die Sicherung ersetzen?")) { state = c; undoStack.length = 0; open.clear(); editing = null; update(); renderKey(); }
 };
 for (const i of ICONS) $("subjectIcon").append(el("option", { value: i, textContent: i }));
+function buildPrint() {
+  const sys = state.sys, subs = state.data[sys];
+  const cell = (t, tag) => el(tag || "td", { textContent: t });
+  const grades = (s, h) => inView(s.grades, h).map(g => label(g.value, sys)).join(", ") || "–";
+  const table = el("table", null, el("tr", null, ...["Fach", "Noten 1. Hj.", "Schnitt", "Noten 2. Hj.", "Schnitt", "Jahr", "Zeugnis"].map(t => cell(t, "th"))));
+  for (const s of subs) {
+    const year = subjectAvg(s, 0), r = reportGrade(year, sys, state.half5);
+    table.append(el("tr", null, ...[s.name, grades(s, 1), fmt(subjectAvg(s, 1)), grades(s, 2), fmt(subjectAvg(s, 2)), fmt(year), r === null ? "–" : String(r)].map(t => cell(t))));
+  }
+  $("print").replaceChildren(
+    el("h1", { textContent: "Notenübersicht (" + (sys === "noten" ? "Noten 1–6" : "Punkte 0–15") + ")" }),
+    el("p", { textContent: "Stand: " + new Date().toLocaleDateString("de-DE") }), table,
+    el("p", { textContent: "Gesamtschnitt 1. Hj.: " + fmt(totalAvg(subs, 1)) + " · 2. Hj.: " + fmt(totalAvg(subs, 2)) + " · Jahr: " + fmt(totalAvg(subs, 0)) }),
+    el("p", { textContent: "Selbst berechnet, kein offizielles Zeugnis." }));
+}
+$("doPrint").onclick = () => { buildPrint(); window.print(); };
+window.addEventListener("beforeprint", buildPrint);
+$("undoButton").onclick = () => { const u = undoStack.pop(); if (u) { u.restore(); update(); } };
+$("half5").onchange = () => { state.half5 = $("half5").value; update(); };
 render(); renderKey();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
 
