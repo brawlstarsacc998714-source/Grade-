@@ -1285,7 +1285,7 @@ function renderSettings() {
       item("Design", theme),
       el("div", { className: "item col" }, el("span", { textContent: "Hauptfarbe" }), swatches(ACCENTS, state.color, c => { state.color = c; update(); })),
       item("Zeugnisnote anzeigen", toggle(s.showReport, setFlag("showReport"))),
-      item("Zeugnis mit + und −", toggle(s.tendency, setFlag("tendency")), "z. B. 2,2 → 2−, sonst nur ganze Noten"),
+      item("Zeugnis mit + und −", toggle(s.tendency, setFlag("tendency")), "1− zählt als 1,25, 2+ als 1,75 usw. Aus: nur ganze Noten"),
       item("Festen Anteil anzeigen", toggle(s.showFixed, setFlag("showFixed")), "„% fest“ rechts in jeder Fachzeile"),
       item("Stärkstes/schwächstes Fach anzeigen", toggle(s.showExtremes, setFlag("showExtremes"))),
       item("Kompakte Liste", toggle(s.compact, setFlag("compact")))),
@@ -1626,7 +1626,7 @@ function renderReport() {
         el("small", { textContent: reportView === 0 ? "ganzes Schuljahr" : reportView + ". Halbjahr" })),
       table,
       el("div", { className: "rrow total" }, el("span", { textContent: "Durchschnitt (" + SCOPES.find(x => x[0] === state.set.scope)[1] + ")" }), el("b", { textContent: fmt(ra) })),
-      el("small", { className: "pad", textContent: "★ Hauptfach · " + (state.set.tendency ? "Mit + und − gerundet. " : "") + "Selbst berechnet aus deinen Noten, kein offizielles Zeugnis." })),
+      el("small", { className: "pad", textContent: "★ Hauptfach · " + (state.set.tendency ? "Mit + und − gerundet (1− = 1,25, 2+ = 1,75). " : "") + "Selbst berechnet aus deinen Noten, kein offizielles Zeugnis." })),
     el("div", { className: "row" }, btn("Als Bild teilen", shareReport, "primary")));
 }
 // Zeugnis als Bild zeichnen und teilen
