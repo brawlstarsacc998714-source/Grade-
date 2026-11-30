@@ -142,7 +142,6 @@ textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;w
 #simBar button{background:#fff;color:#7c3aed;font-weight:700;padding:.45rem .8rem}
 body:has(#simBar:not([hidden])){box-shadow:inset 0 0 0 4px #7c3aed}
 .sim-only{display:none}body:has(#simBar:not([hidden])) .sim-only{display:block;margin-top:.3rem;color:#7c3aed;font-weight:600}
-#fab.sim{background:#7c3aed;color:#fff}
 .right small.before{color:#7c3aed;font-weight:600}
 li.swipe{position:relative;padding:0;overflow:hidden;border-radius:.5rem}
 .swipe-bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:1rem;background:var(--bad);color:#fff!important;font-weight:700;opacity:0;transition:opacity .1s}
@@ -206,6 +205,7 @@ section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease b
 .bigcode{font:700 1.7rem/1.2 ui-monospace,monospace;letter-spacing:.08em;text-align:center;padding:.4rem 0}
 .code-in{flex:1;font:600 1.15rem ui-monospace,monospace;letter-spacing:.06em;text-align:center}
 .codebox{margin:.6rem 0}
+#fab.sim{background:#7c3aed;color:#fff}
 #print{display:none}
 @media print{
   body{max-width:none;padding:0;background:#fff;color:#000}
@@ -399,7 +399,7 @@ function scopeSubs(subs, view, scope) {
 const catalogFind = name => CATALOG.find(c => c.name.toLowerCase() === String(name).trim().toLowerCase());
 
 const defaultCats = pctS => [{ id: "s", name: "Schriftlich", pct: pctS }, { id: "m", name: "Mündlich", pct: 100 - pctS }];
-const freshSettings = () => ({ dec: 2, defS: 40, defN: 2, colors: "fine", showFixed: true, scope: "all", confirm: true, showReport: true, showExtremes: true, compact: true,
+const freshSettings = () => ({ dec: 2, defS: 40, defN: 2, colors: "fine", showFixed: true, scope: "all", tendency: true, confirm: true, showReport: true, showExtremes: true, compact: true,
   th: { noten: [...DEFAULT_TH.noten], punkte: [...DEFAULT_TH.punkte] } });
 const freshState = () => ({ half5: "worse", v: 6, setup: false, sync: null, lastExport: null, snooze: null, year: schoolYearNow(), archive: {}, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
   set: freshSettings(), keys: { noten: [...DEFAULT_KEYS.noten], punkte: [...DEFAULT_KEYS.punkte] }, data: { noten: [], punkte: [] } });
@@ -592,7 +592,7 @@ function cleanData(d) {
   if (Number.isInteger(s.defN) && s.defN >= 0 && s.defN <= 8) out.set.defN = s.defN;
   if (["fine", "simple", "off"].includes(s.colors)) out.set.colors = s.colors;
   if (["all", "main", "half"].includes(s.scope)) out.set.scope = s.scope;
-  for (const k of ["confirm", "showReport", "showExtremes", "compact", "showFixed"]) if (typeof s[k] === "boolean") out.set[k] = s[k];
+  for (const k of ["confirm", "showReport", "showExtremes", "compact", "showFixed", "tendency"]) if (typeof s[k] === "boolean") out.set[k] = s[k];
   if (d.v !== 6) out.set.compact = true;   // ab Version 8 ist die kompakte Liste Standard
   for (const sys of ["noten", "punkte"]) {
     if (s.th && validTh(s.th[sys], sys)) out.set.th[sys] = [...s.th[sys]];
@@ -738,6 +738,25 @@ function randomCode() {
 }
 const normalizeCode = t => { const d = String(t).replace(/\D/g, ""); return d.length === 10 ? d : null; };
 const showCode = c => c.slice(0, 5) + " " + c.slice(5);
+
+// Zeugnisnote mit Tendenz: auf die nächste mögliche Note (1+, 1, 1−, 2+ …) runden.
+// Bei genau gleichem Abstand entscheidet die Rundungs-Einstellung.
+const TENDENCY_STEPS = [0.75, 1, 1.25, 1.75, 2, 2.25, 2.75, 3, 3.25, 3.75, 4, 4.25, 4.75, 5, 5.25, 5.75, 6];
+function reportTendency(avg, half5) {
+  if (avg === null) return null;
+  let best = null, bd = Infinity;
+  for (const s of TENDENCY_STEPS) {
+    const d = Math.abs(avg - s);
+    if (d < bd - 1e-9 || (Math.abs(d - bd) < 1e-9 && half5 !== "better")) { best = s; bd = d; }
+  }
+  return best;
+}
+// Punkte 0–15 als Note mit Tendenz, z. B. 12 → "2+", 11 → "2", 10 → "2−"
+function pointsLabel(p) {
+  if (p === 0) return "6";
+  const g = pointsToGrade(p), pos = (p - 1) % 3;   // 0 = unten (−), 1 = Mitte, 2 = oben (+)
+  return g + (pos === 2 ? "+" : pos === 0 ? "−" : "");
+}
 
 const KEY = "notenrechner-v1";
 let state = freshState();
@@ -1266,6 +1285,7 @@ function renderSettings() {
       item("Design", theme),
       el("div", { className: "item col" }, el("span", { textContent: "Hauptfarbe" }), swatches(ACCENTS, state.color, c => { state.color = c; update(); })),
       item("Zeugnisnote anzeigen", toggle(s.showReport, setFlag("showReport"))),
+      item("Zeugnis mit + und −", toggle(s.tendency, setFlag("tendency")), "z. B. 2,2 → 2−, sonst nur ganze Noten"),
       item("Festen Anteil anzeigen", toggle(s.showFixed, setFlag("showFixed")), "„% fest“ rechts in jeder Fachzeile"),
       item("Stärkstes/schwächstes Fach anzeigen", toggle(s.showExtremes, setFlag("showExtremes"))),
       item("Kompakte Liste", toggle(s.compact, setFlag("compact")))),
@@ -1576,16 +1596,26 @@ let reportView = 1;
 function reportRows() {
   const subs = subsNow(), sys = state.sys;
   const ordered = subs.filter(s => s.main).concat(subs.filter(s => !s.main));
+  const tend = state.set.tendency;
   return ordered.map(s => {
-    const a = subjectAvg(s, reportView), r = reportGrade(a, sys, state.half5);
-    const g = r === null ? null : sys === "noten" ? r : pointsToGrade(r);
-    return { s, r, text: r === null ? "–" : sys === "noten" ? WORDS[r] + " (" + r + ")" : r + " Punkte (" + WORDS[g] + ")" };
+    const a = subjectAvg(s, reportView);
+    const r = sys === "noten" && tend ? reportTendency(a, state.half5) : reportGrade(a, sys, state.half5);
+    if (r === null) return { s, r, text: "–" };
+    if (sys === "punkte") return { s, r, text: r + " Punkte (" + (tend ? pointsLabel(r) : WORDS[pointsToGrade(r)]) + ")" };
+    return { s, r, text: WORDS[Math.round(r)] + " (" + label(r, sys) + ")" };
   });
+}
+// Durchschnitt der Zeugnisnoten so, wie sie im Zeugnis stehen
+function reportAvgShown() {
+  const rows = reportRows(), inScope = new Set(scopeSubs(subsNow(), reportView, state.set.scope));
+  let sum = 0, w = 0;
+  for (const x of rows) if (x.r !== null && inScope.has(x.s)) { sum += x.r * x.s.weight; w += x.s.weight; }
+  return w ? sum / w : null;
 }
 function renderReport() {
   const rows = reportRows(), sys = state.sys;
   const inScope = scopeSubs(subsNow(), reportView, state.set.scope);
-  const ra = reportAvg(inScope, reportView, sys, state.half5);
+  const ra = reportAvgShown();
   const table = el("div", { className: "report-table" });
   for (const x of rows) table.append(el("div", { className: "rrow" },
     el("span", { textContent: x.s.name + (x.s.main ? " ★" : "") }), paint(el("b", { textContent: x.text }), x.r)));
@@ -1596,13 +1626,13 @@ function renderReport() {
         el("small", { textContent: reportView === 0 ? "ganzes Schuljahr" : reportView + ". Halbjahr" })),
       table,
       el("div", { className: "rrow total" }, el("span", { textContent: "Durchschnitt (" + SCOPES.find(x => x[0] === state.set.scope)[1] + ")" }), el("b", { textContent: fmt(ra) })),
-      el("small", { className: "pad", textContent: "★ Hauptfach · Selbst berechnet aus deinen Noten, kein offizielles Zeugnis." })),
+      el("small", { className: "pad", textContent: "★ Hauptfach · " + (state.set.tendency ? "Mit + und − gerundet. " : "") + "Selbst berechnet aus deinen Noten, kein offizielles Zeugnis." })),
     el("div", { className: "row" }, btn("Als Bild teilen", shareReport, "primary")));
 }
 // Zeugnis als Bild zeichnen und teilen
 function reportCanvas() {
   const rows = reportRows(), sys = state.sys, sc = 2, W = 600, rowH = 40, top = 150;
-  const ra = reportAvg(scopeSubs(subsNow(), reportView, state.set.scope), reportView, sys, state.half5);
+  const ra = reportAvgShown();
   const H = top + rows.length * rowH + 110;
   const c = document.createElement("canvas"); c.width = W * sc; c.height = H * sc;
   const g = c.getContext("2d"); g.scale(sc, sc);
