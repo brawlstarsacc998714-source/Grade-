@@ -201,6 +201,11 @@ section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease b
 .pick[aria-pressed=true]{transform:scale(1.04)}
 .li-inner{will-change:transform}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.cloud{display:block;font-size:.75rem;color:var(--muted);margin:-.5rem 0 .7rem}
+.cloud.saved::before{content:"✓ ";color:var(--good)}.cloud.error,.cloud.offline{color:var(--mid)}
+.bigcode{font:700 1.7rem/1.2 ui-monospace,monospace;letter-spacing:.08em;text-align:center;padding:.4rem 0}
+.code-in{flex:1;font:600 1.15rem ui-monospace,monospace;letter-spacing:.06em;text-align:center}
+.codebox{margin:.6rem 0}
 #print{display:none}
 @media print{
   body{max-width:none;padding:0;background:#fff;color:#000}
@@ -215,6 +220,7 @@ section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease b
 
 <main data-page="grades">
   <div class="topbar"><b>Notenrechner</b><select id="year" aria-label="Schuljahr"></select></div>
+  <span id="cloud" class="cloud" hidden role="status"></span>
   <div class="switch" role="group" aria-label="Zeitraum">
     <button type="button" data-view="1">1. Halbjahr</button>
     <button type="button" data-view="2">2. Halbjahr</button>
@@ -395,7 +401,7 @@ const catalogFind = name => CATALOG.find(c => c.name.toLowerCase() === String(na
 const defaultCats = pctS => [{ id: "s", name: "Schriftlich", pct: pctS }, { id: "m", name: "Mündlich", pct: 100 - pctS }];
 const freshSettings = () => ({ dec: 2, defS: 40, defN: 2, colors: "fine", showFixed: true, scope: "all", confirm: true, showReport: true, showExtremes: true, compact: true,
   th: { noten: [...DEFAULT_TH.noten], punkte: [...DEFAULT_TH.punkte] } });
-const freshState = () => ({ half5: "worse", v: 6, setup: false, lastExport: null, snooze: null, year: schoolYearNow(), archive: {}, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
+const freshState = () => ({ half5: "worse", v: 6, setup: false, sync: null, lastExport: null, snooze: null, year: schoolYearNow(), archive: {}, sys: "noten", view: 1, sort: "own", theme: "auto", color: "#1f4e79",
   set: freshSettings(), keys: { noten: [...DEFAULT_KEYS.noten], punkte: [...DEFAULT_KEYS.punkte] }, data: { noten: [], punkte: [] } });
 
 // Neue Fächer anlegen; vorhandene (gleicher Name) bleiben unverändert
@@ -595,6 +601,8 @@ function cleanData(d) {
     if (!list) return null;
     out.data[sys] = list;
   }
+  if (d.sync && /^\d{10}$/.test(d.sync.code))
+    out.sync = { code: d.sync.code, remoteAt: typeof d.sync.remoteAt === "number" && isFinite(d.sync.remoteAt) ? d.sync.remoteAt : null, dirty: d.sync.dirty === true };
   for (const k of ["lastExport", "snooze"]) if (typeof d[k] === "number" && isFinite(d[k])) out[k] = d[k];
   if (validYear(d.year)) out.year = d.year.trim();
   if (d.archive && typeof d.archive === "object") {
@@ -669,7 +677,7 @@ function unpackSubjects(list) {
 }
 function packState(st) {
   const p = JSON.parse(JSON.stringify(st));
-  delete p.lastExport; delete p.snooze;
+  delete p.lastExport; delete p.snooze; delete p.sync;
   p.data = { noten: packSubjects(st.data.noten), punkte: packSubjects(st.data.punkte) };
   p.archive = {};
   for (const [y, d] of Object.entries(st.archive)) p.archive[y] = { noten: packSubjects(d.noten), punkte: packSubjects(d.punkte) };
@@ -722,6 +730,15 @@ function matchSubjects(oldList, newList) {
   return rows;
 }
 
+// ---------- Online-Speicher (10-stelliger Code) ----------
+// Zufälliger Code aus 10 Ziffern (nicht selbst ausgedacht, damit ihn niemand errät)
+function randomCode() {
+  const b = new Uint32Array(10); crypto.getRandomValues(b);
+  return [...b].map(x => x % 10).join("");
+}
+const normalizeCode = t => { const d = String(t).replace(/\D/g, ""); return d.length === 10 ? d : null; };
+const showCode = c => c.slice(0, 5) + " " + c.slice(5);
+
 const KEY = "notenrechner-v1";
 let state = freshState();
 let tab = "grades";
@@ -761,10 +778,12 @@ let realState = null;
 let entering = null;      // Fach, das gerade aufgeklappt wurde (nur dann wird animiert)     // gespeicherter Stand, solange Was-wäre-wenn läuft
 function save() {
   if (realState) return;  // im Was-wäre-wenn-Modus wird nichts gespeichert
+  if (state.sync) state.sync.dirty = true;
   let ok = true;
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { ok = false; }
   if (ok) autoBackup();
   $("warn").hidden = ok;
+  scheduleUpload();
 }
 const update = () => { save(); render(); };
 
@@ -1166,7 +1185,7 @@ $("resetKey").onclick = () => { state.keys[state.sys] = [...DEFAULT_KEYS[state.s
 function item(text, control, hint) {
   return el("div", { className: "item" }, el("div", { className: "itext" }, el("span", { textContent: text }), hint ? el("small", { textContent: hint }) : ""), control);
 }
-const openGroups = new Set(["Fächer"]);
+const openGroups = new Set(["Online-Speicher", "Fächer"]);
 function group(title, ...kids) {
   const d = el("details", { className: "group", open: openGroups.has(title) }, el("summary", { textContent: title }), el("div", { className: "box" }, ...kids));
   d.ontoggle = () => { if (d.open) { openGroups.add(title); d.classList.add("enter"); } else { openGroups.delete(title); d.classList.remove("enter"); } };
@@ -1207,11 +1226,12 @@ function renderSettings() {
     let c = null;
     try { c = cleanData(JSON.parse(await file.text())); } catch (x) {}
     if (!c) { alert("Diese Datei ist keine gültige Sicherung."); return; }
-    if (confirm("Aktuelle Daten durch die Sicherung ersetzen?")) { snapshotUndo("Sicherung geladen"); state = c; open.clear(); editing = null; update(); renderKey(); }
+    if (confirm("Aktuelle Daten durch die Sicherung ersetzen?")) { snapshotUndo("Sicherung geladen"); c.sync = state.sync; state = c; open.clear(); editing = null; update(); renderKey(); }
   };
   const nGrades = subsNow().reduce((a, x) => a + x.grades.length, 0);
 
   $("settingsBody").replaceChildren(
+    cloudGroup(),
     group("Fächer",
       item("Schnelleinrichtung", btn("Fächer auswählen", openSetup, "primary"), "Fächer aus einer Liste anklicken und anlegen"),
       item("Reihenfolge", sort),
@@ -1259,7 +1279,7 @@ function renderSettings() {
           const c = cleanData(b.data);
           if (!c) { alert("Diese Sicherung ist beschädigt."); return; }
           if (!confirm("Den Stand vom " + new Date(b.day + "T12:00:00").toLocaleDateString("de-DE") + " wiederherstellen? Der aktuelle Stand wird ersetzt.")) return;
-          snapshotUndo("Wiederhergestellt"); state = c; open.clear(); editing = null; update(); renderKey();
+          snapshotUndo("Wiederhergestellt"); c.sync = state.sync; state = c; open.clear(); editing = null; update(); renderKey();
         }), i === 0 ? "Die App merkt sich den Stand der letzten 5 Tage, an denen du etwas geändert hast. Sie liegen im selben Browser: Für echte Sicherheit trotzdem exportieren." : "")),
       item("Übersicht drucken / PDF", btn("Drucken", () => { buildPrint(); window.print(); })),
       item("Alle Noten löschen", btn("Löschen", () => {
@@ -1267,7 +1287,8 @@ function renderSettings() {
         snapshotUndo("Gelöscht: alle Noten"); for (const x of subsNow()) x.grades = []; update();
       }, "danger"), "Fächer und Einstellungen bleiben"),
       item("Alles zurücksetzen", btn("Zurücksetzen", () => {
-        if (!confirm("Wirklich alles löschen, also alle Fächer, Noten und Einstellungen in beiden Notensystemen?")) return;
+        if (!confirm("Wirklich alles auf diesem Gerät löschen, also alle Fächer, Noten und Einstellungen?" + (state.sync ? " Der Online-Code wird von diesem Gerät entfernt, die Online-Daten bleiben erhalten." : ""))) return;
+        // trennt auch den Online-Code, die Online-Daten bleiben erhalten
         snapshotUndo("Alles zurückgesetzt"); state = freshState(); open.clear(); editing = null; update(); renderKey();
       }, "danger"))),
     group("Code (Daten übertragen)",
@@ -1293,7 +1314,7 @@ function renderSettings() {
           if (!c) { alert("Dieser Code ist ungültig oder unvollständig. Prüfe, ob du ihn ganz kopiert hast."); return; }
           const n = [c.data, ...Object.values(c.archive)].reduce((a, d) => a + d.noten.concat(d.punkte).reduce((b, s) => b + s.grades.length, 0), 0);
           if (!confirm("Code laden? Er enthält " + (1 + Object.keys(c.archive).length) + " Schuljahr(e) und " + n + " Noten. Deine aktuellen Daten werden ersetzt.")) return;
-          snapshotUndo("Code geladen"); state = c; codeIn = ""; open.clear(); editing = null; update(); renderKey(); showToast("Daten aus dem Code geladen");
+          snapshotUndo("Code geladen"); c.sync = state.sync; state = c; codeIn = ""; open.clear(); editing = null; update(); renderKey(); showToast("Daten aus dem Code geladen");
         }, "primary")))),
     group("So wird gerechnet",
       el("small", { className: "pad", textContent: "2+ zählt als 1,75 und 2− als 2,25." }),
@@ -1306,7 +1327,7 @@ function renderSettings() {
 function exportData() {
   state.lastExport = Date.now(); state.snooze = null; save(); render();
   const a = el("a", { download: "noten-sicherung.json",
-    href: URL.createObjectURL(new Blob([JSON.stringify(state)], { type: "application/json" })) });
+    href: URL.createObjectURL(new Blob([JSON.stringify({ ...state, sync: null })], { type: "application/json" })) });
   document.body.append(a); a.click(); a.remove();
 }
 
@@ -1354,6 +1375,9 @@ function renderSetup() {
   const done = btn(count ? count + (count === 1 ? " Fach" : " Fächer") + " anlegen" : "Fertig", finishSetup, "primary big-btn");
   box.replaceChildren(el("div", { className: "sheet" },
     el("h1", { textContent: "Schnelleinrichtung" }),
+    ...(state.sync ? [] : [el("div", { className: "box codebox" }, el("small", { className: "pad", textContent: "Du hast schon einen 10-stelligen Code? Dann gib ihn ein, und alles wird geladen." }),
+      (() => { const i = el("input", { inputMode: "numeric", placeholder: "12345 67890", maxLength: 13, className: "code-in" });
+        return el("div", { className: "row" }, i, btn("Laden", async () => { const before = state.sync; await cloudConnect(i.value); if (state.sync && state.sync !== before) { wiz = null; render(); } }, "primary")); })())]),
     el("p", { className: "muted", textContent: "Tippe deine Fächer an. Du kannst später alles ändern." }),
     el("h2", { textContent: "1. Notensystem" }),
     seg([["noten", "Noten 1–6"], ["punkte", "Punkte 0–15"]], wiz.sys, v => { wiz.sys = v; renderSetup(); }),
@@ -1732,6 +1756,148 @@ function swipeable(li, inner, onDelete) {
   inner.addEventListener("click", e => { if (Math.abs(dx) > 10) { e.stopPropagation(); e.preventDefault(); dx = 0; } }, true);
 }
 
+// ---------- Online-Speicher ----------
+const FB = "https://firestore.googleapis.com/v1/projects/notenrechner-1646c/databases/(default)/documents";
+let cloud = { status: "", at: null }, cloudTimer = null, cloudBusy = false;
+async function cloudId(code) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("notenrechner:" + code));
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function cloudGet(code) {
+  const r = await fetch(FB + "/saves/" + await cloudId(code), { cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error("get " + r.status);
+  const j = await r.json();
+  return { data: j.fields.data.stringValue, updated: Date.parse(j.fields.updated.timestampValue), ut: j.updateTime };
+}
+// Speichert nur, wenn online seit dem letzten Lesen nichts geändert wurde (sonst Fehler "conflict")
+async function cloudPut(code, data, ut, keepalive) {
+  const name = "projects/notenrechner-1646c/databases/(default)/documents/saves/" + await cloudId(code);
+  const r = await fetch(FB + ":commit", { method: "POST", keepalive: !!keepalive, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ writes: [{ update: { name, fields: { data: { stringValue: data }, v: { integerValue: "1" } } },
+      currentDocument: ut ? { updateTime: ut } : { exists: false },
+      updateTransforms: [{ fieldPath: "updated", setToServerValue: "REQUEST_TIME" }] }] }) });
+  if (r.status === 400 || r.status === 409) { const t = await r.text(); if (/FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND/.test(t)) throw new Error("conflict"); throw new Error("put 400"); }
+  if (!r.ok) throw new Error("put " + r.status);
+  return Date.parse((await r.json()).commitTime);
+}
+function storeOnly() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function setCloud(status) { cloud.status = status; if (status === "saved") cloud.at = Date.now(); renderCloud(); }
+function renderCloud() {
+  const s = $("cloud");
+  if (!state.sync || realState) { s.hidden = true; return; }
+  s.hidden = false;
+  const t = cloud.at ? new Date(cloud.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "";
+  const text = { saving: "Speichert …", saved: "Online gespeichert" + (t ? " · " + t : ""), offline: "Offline · wird später gespeichert",
+    error: "Online-Speichern fehlgeschlagen", "": state.sync.dirty ? "Noch nicht online gespeichert" : "Online gespeichert" }[cloud.status];
+  s.textContent = text; s.className = "cloud " + (cloud.status || "ok");
+  if (tab === "settings" && $("cloudLine")) $("cloudLine").textContent = text;
+}
+function scheduleUpload() {
+  if (!state.sync || realState) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => syncNow(), 1500);
+}
+function applyRemote(remote, sync) {
+  return readCode(remote.data).then(c => {
+    if (!c) return false;
+    c.sync = { code: sync.code, remoteAt: remote.updated, dirty: false };
+    state = c; open.clear(); editing = null; undoStack.length = 0; storeOnly(); render(); renderKey();
+    cloud.at = remote.updated; setCloud("saved"); showToast("Neuester Stand geladen");
+    return true;
+  });
+}
+// Abgleich: neueren Online-Stand holen, eigene Änderungen hochladen, bei Überschneidung fragen.
+// quiet = App wird gerade geschlossen: nicht fragen, nur sicher speichern
+let cloudAgain = false;
+async function syncNow(quiet) {
+  if (!state.sync || realState) { renderCloud(); return; }
+  if (cloudBusy) { cloudAgain = true; return; }
+  if (!navigator.onLine) { setCloud("offline"); return; }
+  cloudBusy = true; cloudAgain = false;
+  const sync = state.sync;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (state.sync !== sync) break;
+      if (sync.dirty) setCloud("saving");
+      const remote = await cloudGet(sync.code);
+      if (state.sync !== sync) break;
+      const newer = remote && remote.updated > (sync.remoteAt || 0) + 1;
+      if (newer && !sync.dirty) { if (await applyRemote(remote, sync)) break; }
+      if (newer && sync.dirty) {
+        if (quiet) { setCloud(""); break; }
+        const take = confirm("Dein Online-Speicherstand wurde auf einem anderen Gerät geändert.\n\nOK: den Online-Stand laden (deine letzten Änderungen hier gehen verloren).\nAbbrechen: den Stand dieses Geräts behalten und online überschreiben.");
+        if (take && await applyRemote(remote, sync)) break;
+      }
+      if (!sync.dirty && remote) { cloud.at = sync.remoteAt; setCloud("saved"); break; }
+      try {
+        const t = await cloudPut(sync.code, await makeCode(state), remote ? remote.ut : null, quiet);
+        if (state.sync === sync) { sync.remoteAt = t; sync.dirty = false; storeOnly(); setCloud("saved"); }
+        break;
+      } catch (e) {
+        if (e.message !== "conflict") throw e;   // jemand war schneller: neu lesen und noch einmal
+      }
+    }
+  } catch (e) { setCloud(navigator.onLine ? "error" : "offline"); }
+  cloudBusy = false;
+  if (cloudAgain || (state.sync && state.sync.dirty && cloud.status === "saved")) scheduleUpload();
+}
+const pull = () => syncNow();
+async function cloudCreate() {
+  if (!navigator.onLine) { alert("Dafür brauchst du Internet."); return; }
+  try {
+    let code = randomCode();
+    for (let i = 0; i < 3 && await cloudGet(code); i++) code = randomCode();
+    state.sync = { code, remoteAt: null, dirty: true }; storeOnly();
+    await syncNow();
+    if (cloud.status !== "saved") { alert("Online-Speichern hat nicht geklappt. Die App versucht es später noch einmal."); }
+    render();
+  } catch (e) { alert("Online-Speichern hat nicht geklappt. Prüfe dein Internet."); }
+}
+async function cloudConnect(input) {
+  const code = normalizeCode(input);
+  if (!code) { alert("Der Code hat 10 Ziffern."); return; }
+  if (!navigator.onLine) { alert("Dafür brauchst du Internet."); return; }
+  let remote;
+  try { remote = await cloudGet(code); } catch (e) { alert("Verbinden hat nicht geklappt. Prüfe dein Internet."); return; }
+  if (!remote) { alert("Zu diesem Code gibt es keinen Speicherstand. Prüfe die Ziffern."); return; }
+  const c = await readCode(remote.data);
+  if (!c) { alert("Der Speicherstand konnte nicht gelesen werden."); return; }
+  const when = new Date(remote.updated).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+  if (!confirm("Speicherstand vom " + when + " laden? Die Daten auf diesem Gerät werden ersetzt.")) return;
+  snapshotUndo("Online-Stand geladen");
+  c.sync = { code, remoteAt: remote.updated, dirty: false };
+  state = c; open.clear(); editing = null; storeOnly(); cloudIn = ""; cloud.at = remote.updated; setCloud("saved");
+  tab = "grades"; render(); renderKey(); showToast("Verbunden, alle Daten geladen");
+}
+let cloudIn = "", showCloudCode = false;
+function cloudGroup() {
+  const s = state.sync;
+  if (!s) {
+    const inp = el("input", { inputMode: "numeric", placeholder: "12345 67890", maxLength: 13, value: cloudIn, className: "code-in" });
+    inp.oninput = () => { cloudIn = inp.value; };
+    return group("Online-Speicher",
+      el("small", { className: "pad", textContent: "Mit einem festen 10-stelligen Code werden deine Noten automatisch online gespeichert. Auf jedem Gerät gibst du den Code ein und hast sofort deinen neuesten Stand." }),
+      item("Neu hier", btn("Code erstellen", cloudCreate, "primary"), "Die App würfelt einen sicheren Code für dich aus"),
+      el("div", { className: "item col" }, el("span", { textContent: "Ich habe schon einen Code" }),
+        el("div", { className: "row" }, inp, btn("Verbinden", () => cloudConnect(cloudIn), "primary"))));
+  }
+  const codeText = showCloudCode ? showCode(s.code) : "••••• •••••";
+  return group("Online-Speicher",
+    el("div", { className: "item col" }, el("span", { className: "cap", textContent: "Dein Code" }),
+      el("div", { className: "bigcode", textContent: codeText }),
+      el("div", { className: "row" },
+        btn(showCloudCode ? "Verbergen" : "Anzeigen", () => { showCloudCode = !showCloudCode; render(); }),
+        btn("Kopieren", async () => { try { await navigator.clipboard.writeText(s.code); showToast("Code kopiert"); } catch (e) { showCloudCode = true; render(); } })),
+      el("small", { textContent: "Schreib dir den Code auf. Wer ihn kennt, kann deine Noten sehen und ändern, also gib ihn niemandem." })),
+    item("Status", btn("Jetzt abgleichen", () => pull()), "") ,
+    el("small", { className: "pad", id: "cloudLine", textContent: "" }),
+    item("Code von diesem Gerät entfernen", btn("Entfernen", () => {
+      if (!confirm("Code von diesem Gerät entfernen? Deine Noten bleiben hier und online erhalten, werden aber nicht mehr abgeglichen.")) return;
+      state.sync = null; storeOnly(); render();
+    }, "danger"), "Die Online-Daten bleiben erhalten"));
+}
+
 // ---------- Allgemein ----------
 let toastTimer = null;
 function showToast(text) {
@@ -1766,6 +1932,7 @@ function render() {
   $("undo").hidden = !undoStack.length;
   if (undoStack.length) $("undoText").textContent = undoStack[undoStack.length - 1].what;
   renderSetup();
+  renderCloud();
 }
 
 function buildPrint() {
@@ -1821,6 +1988,12 @@ $("goalTarget").oninput = $("goalHalf").onchange = renderGoal;
 $("undoButton").onclick = () => { const u = undoStack.pop(); if (u) { u.restore(); update(); renderKey(); } };
 
 render(); renderKey();
+pull();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") pull();
+  else if (state.sync && state.sync.dirty) { clearTimeout(cloudTimer); syncNow(true); }
+});
+addEventListener("online", () => syncNow());
 if (!state.setup && !state.data.noten.length && !state.data.punkte.length) openSetup();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
 
