@@ -117,6 +117,7 @@ nav button[aria-pressed=true] i{filter:none;opacity:1}
 body:has(#undo:not([hidden])){padding-bottom:calc(9rem + env(safe-area-inset-bottom))}
 #fab{position:fixed;z-index:12;right:max(1rem,calc(50% - 15rem));bottom:calc(4.6rem + env(safe-area-inset-bottom));width:3.6rem;height:3.6rem;border-radius:50%;background:var(--acc);color:var(--on-acc);font-size:2rem;line-height:1;padding:0;box-shadow:0 4px 14px #0004}
 body:has(#undo:not([hidden])) #fab{bottom:calc(8.4rem + env(safe-area-inset-bottom))}
+.link-btn.small{font-size:14px;padding:.4rem 0 0}
 .link-btn{background:none;color:var(--acc);font-weight:600;padding:.5rem 0}
 .banner{background:var(--card);border:1px solid var(--acc);border-radius:1rem;padding:.7rem 1rem;margin-bottom:.7rem;display:flex;flex-direction:column;gap:.3rem;font-size:.9rem}
 .banner .row{justify-content:flex-end;margin:0}
@@ -137,6 +138,69 @@ body:has(#undo:not([hidden])) #fab{bottom:calc(8.4rem + env(safe-area-inset-bott
 .rrow{display:flex;justify-content:space-between;gap:1rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
 .rrow b{text-align:right}.rrow.total{border-bottom:0;border-top:2px solid var(--fg);margin-top:.3rem;font-weight:700}
 textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;word-break:break-all}
+#simBar{position:sticky;top:0;z-index:14;display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin:-.4rem -.2rem .8rem;padding:.5rem .6rem .5rem .9rem;border-radius:.8rem;background:#7c3aed;color:#fff;font-size:.9rem}
+#simBar button{background:#fff;color:#7c3aed;font-weight:700;padding:.45rem .8rem}
+body:has(#simBar:not([hidden])){box-shadow:inset 0 0 0 4px #7c3aed}
+.sim-only{display:none}body:has(#simBar:not([hidden])) .sim-only{display:block;margin-top:.3rem;color:#7c3aed;font-weight:600}
+#fab.sim{background:#7c3aed;color:#fff}
+.right small.before{color:#7c3aed;font-weight:600}
+li.swipe{position:relative;padding:0;overflow:hidden;border-radius:.5rem}
+.swipe-bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:1rem;background:var(--bad);color:#fff!important;font-weight:700;opacity:0;transition:opacity .1s}
+li.swiping .swipe-bg{opacity:.55}li.armed .swipe-bg{opacity:1}
+.li-inner{position:relative;display:flex;gap:.6rem;align-items:center;width:100%;padding:.15rem 0;background:var(--card);touch-action:pan-y;transition:transform .15s}
+li.swiping .li-inner{transition:none}
+.li-inner span{flex:1;color:var(--muted);overflow-wrap:anywhere}
+li.hint small{margin:.2rem 0 0;font-size:.75rem}
+.cmp{display:grid;grid-template-columns:1fr 3.4rem 1.6rem 3.4rem;align-items:center;gap:.3rem;padding:.45rem 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.cmp.head{font-size:.75rem;color:var(--muted);padding:.6rem 0 .3rem}
+.cmp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.cmp.head .cmp-val{font-weight:400}
+.cmp-arrow{text-align:center;font-weight:700}.cmp-arrow.better{color:var(--good)}.cmp-arrow.worse{color:var(--bad)}.cmp-arrow.same{color:var(--muted)}
+.cmp-total .cmp{border-bottom:0;border-top:2px solid var(--fg);font-weight:700}
+/* ---- Feinschliff: ruhige Flächen, weiche Übergänge ---- */
+:root{--acc-text:var(--acc)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--acc-text:color-mix(in srgb,var(--acc) 50%,#fff)}}
+:root[data-theme=dark]{--acc-text:color-mix(in srgb,var(--acc) 50%,#fff)}
+.link-btn,#scope,.icon-btn:not(.done),#addBox summary,nav button[aria-pressed=true]{color:var(--acc-text)}
+body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+#subjects,.box,.stat,.certificate{box-shadow:0 1px 2px #0000000a,0 1px 8px #00000008}
+button,.file,summary,select{transition:transform .12s ease,background-color .18s ease,color .18s ease,box-shadow .18s ease,opacity .18s ease}
+button:not(:disabled):active,.file:active{transform:scale(.97)}
+.head:active,.sortrow:active{transform:none}
+.head{transition:background-color .15s ease}
+.primary:not(:disabled):hover{filter:brightness(1.08)}
+nav{backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);background:color-mix(in srgb,var(--card) 86%,transparent)}
+nav button{gap:.15rem;padding:.45rem .1rem .35rem;font-size:11px;font-weight:500}
+nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-pressed=true]{font-weight:700}
+nav button[aria-pressed=true] svg{stroke-width:2.2}
+.icon-btn{background:none;color:var(--acc);padding:.45rem;display:grid;place-items:center}
+.icon-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon-btn.done{background:var(--acc);color:var(--on-acc);font-weight:600;padding:.45rem .9rem;font-size:15px}
+.toolbar{align-items:center}
+#sort{margin-left:auto}
+.hero .big{letter-spacing:-.02em}
+details.group{background:var(--card);border:1px solid var(--line);border-radius:1rem;margin-top:.7rem;padding:0 1rem;box-shadow:0 1px 2px #0000000a}
+details.group>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:.95rem 0;color:var(--fg);font-weight:600;font-size:1rem}
+details.group>summary::-webkit-details-marker{display:none}
+details.group>summary::after{content:"";width:.5rem;height:.5rem;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);transition:transform .2s ease}
+details.group[open]>summary::after{transform:rotate(-135deg) translateY(-2px)}
+details.group[open]>summary{border-bottom:1px solid var(--line)}
+details.group>.box{border:0;box-shadow:none;padding:0;border-radius:0;background:none}
+/* Erscheinen nur, wenn etwas neu geöffnet wird (Klasse .enter) */
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+main.enter{animation:rise .22s ease both}
+section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease both}
+.overlay.enter{animation:fade .2s ease both}.overlay.enter .panel{animation:up .26s cubic-bezier(.2,.8,.2,1) both}
+#setup.enter{animation:rise .25s ease both}
+#toast:not([hidden]),#undo:not([hidden]){animation:pop .22s ease both}
+.pick[aria-pressed=true]{transform:scale(1.04)}
+.li-inner{will-change:transform}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 #print{display:none}
 @media print{
   body{max-width:none;padding:0;background:#fff;color:#000}
@@ -146,6 +210,7 @@ textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;w
 </style>
 </head>
 <body>
+<div id="simBar" hidden><span><b>Was-wäre-wenn</b> · nichts wird gespeichert</span><button type="button" id="simEnd">Beenden</button></div>
 <p id="warn" hidden>Achtung: Dein Browser speichert gerade nichts.</p>
 
 <main data-page="grades">
@@ -155,7 +220,7 @@ textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;w
     <button type="button" data-view="2">2. Halbjahr</button>
     <button type="button" data-view="0">Jahr</button>
   </div>
-  <div class="hero"><span class="big" id="total">–</span><span id="heroSub">Gesamtschnitt</span><select id="scope" aria-label="Fächer im Gesamtschnitt"></select><span id="extremes"></span></div>
+  <div class="hero"><span class="big" id="total">–</span><span id="heroSub">Gesamtschnitt</span><select id="scope" aria-label="Fächer im Gesamtschnitt"></select><span id="extremes"></span><span id="simInfo" class="sim-only"></span><button type="button" id="simBtn" class="link-btn small">Was-wäre-wenn ausprobieren</button></div>
   <div class="toolbar">
     <details id="addBox"><summary>+ Fach</summary>
       <form id="newSubject" class="row">
@@ -164,7 +229,7 @@ textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;w
         <button class="primary">Hinzufügen</button>
       </form>
     </details>
-    <button type="button" id="sortBtn" class="link-btn">↕ Sortieren</button>
+    <button type="button" id="sortBtn" class="icon-btn" aria-label="Reihenfolge per Ziehen ändern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M8 4 4.5 7.5M8 4l3.5 3.5M16 20V4M16 20l-3.5-3.5M16 20l3.5-3.5"/></svg></button>
     <select id="sort" aria-label="Reihenfolge">
       <option value="own">eigene Reihenfolge</option><option value="main">Hauptfächer oben</option><option value="az">A–Z</option><option value="best">beste zuerst</option><option value="worst">schwächste zuerst</option>
     </select>
@@ -221,11 +286,11 @@ textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;w
 <div id="print"></div>
 
 <nav aria-label="Menü">
-  <button type="button" data-tab="grades"><i>📚</i>Noten</button>
-  <button type="button" data-tab="stats"><i>📊</i>Statistik</button>
-  <button type="button" data-tab="report"><i>🎓</i>Zeugnis</button>
-  <button type="button" data-tab="calc"><i>🧮</i>Rechner</button>
-  <button type="button" data-tab="settings"><i>⚙️</i>Einstellungen</button>
+  <button type="button" data-tab="grades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H13z"/></svg><span>Noten</span></button>
+  <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V7"/><path d="M17 16v-8"/></svg><span>Statistik</span></button>
+  <button type="button" data-tab="report"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 8 21l4-2 4 2-1-7.5"/></svg><span>Zeugnis</span></button>
+  <button type="button" data-tab="calc"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8"/><path d="M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg><span>Rechner</span></button>
+  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Einstellungen</span></button>
 </nav>
 <script>
 // Reine Rechenlogik (ohne Oberfläche)
@@ -643,6 +708,20 @@ async function readCode(code) {
   } catch (e) { return null; }
 }
 
+// Vergleich zweier Werte: "better", "worse" oder "same" (Noten: kleiner ist besser)
+function trend(a, b, sys) {
+  if (a === null || b === null) return null;
+  if (Math.abs(a - b) < 0.005) return "same";
+  return (sys === "noten" ? b < a : b > a) ? "better" : "worse";
+}
+// Fächer zweier Listen nach Namen zusammenführen
+function matchSubjects(oldList, newList) {
+  const key = s => s.name.trim().toLowerCase();
+  const rows = newList.map(s => ({ name: s.name, icon: s.icon, now: s, before: oldList.find(o => key(o) === key(s)) || null }));
+  for (const o of oldList) if (!newList.some(s => key(s) === key(o))) rows.push({ name: o.name, icon: o.icon, now: null, before: o });
+  return rows;
+}
+
 const KEY = "notenrechner-v1";
 let state = freshState();
 let tab = "grades";
@@ -678,7 +757,10 @@ if (raw) {
   catch (e) { try { localStorage.setItem(KEY + "-backup", raw); } catch (x) {} }
   if (c) state = c;
 }
+let realState = null;
+let entering = null;      // Fach, das gerade aufgeklappt wurde (nur dann wird animiert)     // gespeicherter Stand, solange Was-wäre-wenn läuft
 function save() {
+  if (realState) return;  // im Was-wäre-wenn-Modus wird nichts gespeichert
   let ok = true;
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { ok = false; }
   if (ok) autoBackup();
@@ -757,7 +839,7 @@ function panel(sub, key, title, force) {
   if (!panels.has(sub)) panels.set(sub, new Set());
   const set = panels.get(sub);
   const d = el("details", { open: set.has(key) || !!force }, el("summary", { textContent: title }));
-  d.ontoggle = () => d.open ? set.add(key) : set.delete(key);
+  d.ontoggle = () => { if (d.open) { set.add(key); d.classList.add("enter"); } else { set.delete(key); d.classList.remove("enter"); } };
   return d;
 }
 const rangeText = () => state.sys === "noten" ? [1, 6] : [0, 15];
@@ -801,12 +883,14 @@ function gradeSection(sub, box) {
     const cat = sub.cats.find(c => c.id === g.cat);
     const edit = btn("✎", () => { editing = g; render(); });
     edit.setAttribute("aria-label", "Note bearbeiten");
-    const del = btn("✕", () => { if (editing === g) editing = null; removeWithUndo(sub.grades, g, "Note in " + sub.name); });
-    del.setAttribute("aria-label", "Note löschen");
-    list.append(el("li", null, paint(el("b", { textContent: label(g.value, sys) }), g.value),
-      el("span", { textContent: cat.name + ", " + weightText(g.weight) + (state.view === 0 ? ", " + g.half + ". Hj." : "") }), edit, del));
+    const inner = el("div", { className: "li-inner" }, paint(el("b", { textContent: label(g.value, sys) }), g.value),
+      el("span", { textContent: cat.name + ", " + weightText(g.weight) + (state.view === 0 ? ", " + g.half + ". Hj." : "") }), edit);
+    const li = el("li", { className: "swipe" }, el("span", { className: "swipe-bg", textContent: "Löschen" }), inner);
+    swipeable(li, inner, () => { if (editing === g) editing = null; removeWithUndo(sub.grades, g, "Note in " + sub.name); });
+    list.append(li);
   }
   if (!list.children.length) list.append(el("li", null, el("span", { textContent: "Noch keine Noten in diesem Zeitraum." })));
+  else if (!swipedOnce) list.append(el("li", { className: "hint" }, el("small", { textContent: "Tipp: Zum Löschen eine Note nach links wischen." })));
   const cur = sub.grades.includes(editing) ? editing : null;
   const pick = gradePicker(sys, cur ? cur.value : null);
   const h0 = state.view || 1;
@@ -860,7 +944,14 @@ function subjectSettings(sub, box) {
   const subs = subsNow();
   const d = panel(sub, "set", "Fach einstellen");
   const name = el("input", { value: sub.name, maxLength: 40 });
-  name.onchange = () => { if (name.value.trim()) sub.name = name.value.trim(); update(); };
+  name.onchange = () => {
+    const n = name.value.trim();
+    if (n && n.toLowerCase() !== sub.name.toLowerCase() && subs.some(s => s !== sub && s.name.trim().toLowerCase() === n.toLowerCase())) {
+      showToast("„" + n + "“ gibt es schon"); name.value = sub.name; return;
+    }
+    if (n) sub.name = n;
+    update();
+  };
   const icon = select(ICONS.map(i => [i, i]), sub.icon);
   icon.onchange = () => { sub.icon = icon.value; update(); };
   const weight = el("input", { type: "range", min: 0, max: 3, step: 0.05, value: sub.weight });
@@ -933,7 +1024,7 @@ function subjectSettings(sub, box) {
 
 function card(sub) {
   const avg = subjectAvg(sub, state.view);
-  const head = btn("", () => { open.has(sub) ? open.delete(sub) : open.add(sub); render(); }, "head");
+  const head = btn("", () => { if (open.has(sub)) open.delete(sub); else { open.add(sub); entering = sub; } render(); entering = null; }, "head");
   const meta = [];
   if (avg === null) meta.push("noch keine Note");
   else if (state.set.showReport) meta.push("Zeugnis " + reportGrade(avg, state.sys, state.half5) + unit());
@@ -941,12 +1032,14 @@ function card(sub) {
   if (sub.main) meta.push("Hauptfach");
   if (sub.weight !== 1) meta.push(sub.weight === 0 ? "zählt nicht" : "zählt × " + wfmt(sub.weight));
   const right = el("span", { className: "right" }, paint(el("strong", { textContent: fmt(avg) }), avg));
-  if (state.set.showFixed) right.append(el("small", { textContent: Math.round(fixedShare(sub, state.view) * 100) + " % fest" }));
+  const ra0 = realAvg(sub);
+  if (realState && fmt(ra0) !== fmt(avg)) right.append(el("small", { className: "before", textContent: "vorher " + fmt(ra0) }));
+  else if (state.set.showFixed) right.append(el("small", { textContent: Math.round(fixedShare(sub, state.view) * 100) + " % fest" }));
   head.append(tileIcon(sub),
     el("span", { className: "title" }, el("span", { textContent: sub.name }), el("small", { textContent: meta.join(" · ") })),
     right);
   head.setAttribute("aria-expanded", open.has(sub));
-  const box = el("section", null, head);
+  const box = el("section", { className: entering === sub ? "enter" : "" }, head);
   if (open.has(sub)) { gradeSection(sub, box); historySection(sub, box); wishSection(sub, box); subjectSettings(sub, box); }
   return box;
 }
@@ -958,6 +1051,11 @@ function renderGrades() {
   $("total").textContent = fmt(total);
   const ra = reportAvg(inScope, state.view, state.sys, state.half5);
   $("scope").value = state.set.scope;
+  $("simBtn").hidden = !!realState || !subs.length;
+  if (realState) {
+    const before = totalAvg(scopeSubs(realState.data[state.sys], state.view, state.set.scope), state.view);
+    $("simInfo").textContent = "Gespeicherter Gesamtschnitt: " + fmt(before);
+  }
   $("heroSub").textContent = !inScope.length && subs.length ? (state.set.scope === "main" ? "Noch kein Fach als Hauptfach markiert" : "Noch kein Fach ab 50 % fest")
     : state.set.showReport && ra !== null ? "Gesamtschnitt · Zeugnisschnitt " + fmt(ra) : "Gesamtschnitt";
   const rated = subs.map(s => [s, subjectAvg(s, state.view)]).filter(x => x[1] !== null);
@@ -976,7 +1074,8 @@ function renderGrades() {
   $("sort").value = state.sort;
   const empty = el("div", { className: "empty" }, el("p", { textContent: "Noch keine Fächer." }),
     btn("Schnelleinrichtung starten", openSetup, "primary"));
-  $("sortBtn").textContent = sortMode ? "Fertig" : "↕ Sortieren";
+  if (sortMode) { $("sortBtn").textContent = "Fertig"; $("sortBtn").classList.add("done"); }
+  else if ($("sortBtn").classList.contains("done")) { $("sortBtn").classList.remove("done"); $("sortBtn").innerHTML = SORT_ICON; }
   $("sortBtn").hidden = subs.length < 2;
   $("sort").hidden = sortMode;
   $("fab").hidden = !subs.length;
@@ -1014,7 +1113,7 @@ function renderStats() {
     const fill = el("i"); fill.style.width = Math.max(3, share * 100) + "%"; fill.style.background = s.color;
     rankBox.append(el("div", { className: "bar" }, el("span", { textContent: s.icon + " " + s.name }), el("div", { className: "track" }, fill), paint(el("b", { textContent: fmt(a) }), a)));
   }
-  kids.push(...openSection(subs, v), el("h2", { textContent: "Notenverteilung" }), distBox, el("h2", { textContent: "Fächer im Vergleich" }), rankBox);
+  kids.push(...openSection(subs, v), ...halfCompare(subs), ...yearCompare(), el("h2", { textContent: "Notenverteilung" }), distBox, el("h2", { textContent: "Fächer im Vergleich" }), rankBox);
   const withTarget = subs.filter(s => s.target !== null);
   if (withTarget.length) {
     const box = el("div", { className: "box" });
@@ -1067,9 +1166,15 @@ $("resetKey").onclick = () => { state.keys[state.sys] = [...DEFAULT_KEYS[state.s
 function item(text, control, hint) {
   return el("div", { className: "item" }, el("div", { className: "itext" }, el("span", { textContent: text }), hint ? el("small", { textContent: hint }) : ""), control);
 }
-const group = (title, ...kids) => el("div", null, el("h2", { textContent: title }), el("div", { className: "box" }, ...kids));
+const openGroups = new Set(["Fächer"]);
+function group(title, ...kids) {
+  const d = el("details", { className: "group", open: openGroups.has(title) }, el("summary", { textContent: title }), el("div", { className: "box" }, ...kids));
+  d.ontoggle = () => { if (d.open) { openGroups.add(title); d.classList.add("enter"); } else { openGroups.delete(title); d.classList.remove("enter"); } };
+  return d;
+}
 function setFlag(k) { return v => { state.set[k] = v; update(); }; }
 function renderSettings() {
+  if (realState) { $("settingsBody").replaceChildren(el("div", { className: "box" }, el("small", { className: "pad", textContent: "Während Was-wäre-wenn sind die Einstellungen gesperrt. Beende den Modus oben, um wieder etwas einzustellen." }))); return; }
   const s = state.set, sys = state.sys, th = s.th[sys];
   const dec = select([[1, "1 (2,4)"], [2, "2 (2,43)"]], s.dec); dec.onchange = () => { s.dec = +dec.value; update(); };
   const half5 = select([["worse", "schlechter"], ["better", "besser"]], state.half5); half5.onchange = () => { state.half5 = half5.value; update(); };
@@ -1165,7 +1270,7 @@ function renderSettings() {
         if (!confirm("Wirklich alles löschen, also alle Fächer, Noten und Einstellungen in beiden Notensystemen?")) return;
         snapshotUndo("Alles zurückgesetzt"); state = freshState(); open.clear(); editing = null; update(); renderKey();
       }, "danger"))),
-    group("Code: Daten übertragen",
+    group("Code (Daten übertragen)",
       el("small", { className: "pad", textContent: "Der Code enthält alle Schuljahre, Fächer, Noten und Einstellungen. Gibst du ihn wieder ein (auch auf einem anderen Gerät), wird alles geladen. Er ist ein Schnappschuss: Spätere Änderungen sind nicht drin." }),
       item("Code erstellen", btn("Erstellen", async () => {
         codeOut = await makeCode(state); state.lastExport = Date.now(); state.snooze = null; update();
@@ -1212,6 +1317,7 @@ function openSetup() {
   wiz = { sys: state.sys, defS: state.set.defS, defN: state.set.defN, custom: [],
     picked: new Set(have.size ? [] : CATALOG.filter(c => c.std).map(c => c.name)) };
   renderSetup();
+  $("setup").classList.remove("enter"); void $("setup").offsetWidth; $("setup").classList.add("enter");
 }
 function renderSetup() {
   const box = $("setup");
@@ -1334,6 +1440,7 @@ function openQuick() {
   if (!subs.length) { showToast("Lege zuerst Fächer an"); return; }
   quick = { sub: subs[0], half: state.view || 1 };
   renderQuick();
+  $("quickSheet").classList.remove("enter"); void $("quickSheet").offsetWidth; $("quickSheet").classList.add("enter");
 }
 function renderQuick() {
   const box = $("quickSheet");
@@ -1370,6 +1477,7 @@ function renderQuick() {
 
 // ---------- Sortieren per Ziehen ----------
 let sortMode = false;
+const SORT_ICON = $("sortBtn").innerHTML;
 function sortList() {
   const subs = subsNow();
   const list = el("div", { className: "sortlist" });
@@ -1416,7 +1524,8 @@ function openSection(subs, v) {
     if (!parts.length) continue;
     n += parts.reduce((a, [, l]) => a + l.length, 0);
     box.append(el("div", { className: "item" }, el("span", { textContent: s.icon + " " + s.name }),
-      el("small", { className: "open-list", textContent: parts.map(([h, l]) => (v === 0 ? h + ". Hj.: " : "") + l.map(c => c.name.replace("Mündlich ", "mündl. ")).join(", ")).join(" · ") })));
+      el("small", { className: "open-list", textContent: parts.map(([h, l]) => (v === 0 ? h + ". Hj.: " : "") +
+        (l.length === s.cats.filter(c => c.pct > 0).length ? "noch nichts eingetragen" : l.map(c => c.name.replace("Mündlich ", "mündl. ")).join(", "))).join(" · ") })));
   }
   if (!n) box.append(el("small", { className: "pad", textContent: "Alles eingetragen, es ist nichts mehr offen." }));
   return [el("h2", { textContent: "Noch offen (" + n + ")" }), box];
@@ -1512,7 +1621,7 @@ const DAY = 864e5;
 function autoBackup() {
   try {
     const list = JSON.parse(localStorage.getItem(KEY + "-auto") || "[]");
-    const today = new Date().toISOString().slice(0, 10);
+    const d = new Date(), today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     if (list[0] && list[0].day === today) list[0].data = state; else list.unshift({ day: today, data: state });
     localStorage.setItem(KEY + "-auto", JSON.stringify(list.slice(0, 5)));
   } catch (e) {}
@@ -1521,14 +1630,112 @@ function autoList() { try { return JSON.parse(localStorage.getItem(KEY + "-auto"
 function backupBanner() {
   const hasGrades = [state.data, ...Object.values(state.archive)].some(d => d.noten.concat(d.punkte).some(s => s.grades.length));
   const now = Date.now();
-  const show = hasGrades && (state.lastExport === null || now - state.lastExport > 14 * DAY) && !(state.snooze && now < state.snooze);
+  const show = !realState && hasGrades && (state.lastExport === null || now - state.lastExport > 14 * DAY) && !(state.snooze && now < state.snooze);
   $("backup").hidden = !show;
   if (show) $("backupText").textContent = state.lastExport === null ? "Du hast noch keine Sicherungsdatei." : "Letzte Sicherung vor " + Math.floor((now - state.lastExport) / DAY) + " Tagen.";
+}
+
+// ---------- Was-wäre-wenn ----------
+function startSim() {
+  realState = state; state = cleanData(JSON.parse(JSON.stringify(state)));
+  open.clear(); editing = null; undoStack.length = 0; quick = null; tab = "grades"; render(); scrollTo(0, 0);
+}
+function endSim() {
+  state = realState; realState = null;
+  open.clear(); editing = null; undoStack.length = 0; quick = null; render();
+  showToast("Was-wäre-wenn beendet, nichts wurde gespeichert");
+}
+// Schnitt desselben Fachs im gespeicherten Stand
+function realAvg(sub) {
+  if (!realState) return null;
+  const r = realState.data[state.sys].find(s => s.name === sub.name);
+  return r ? subjectAvg(r, state.view) : null;
+}
+
+// ---------- Vergleiche ----------
+const ARROW = { better: "↑", worse: "↓", same: "=" };
+function cmpRow(name, a, b, sys) {
+  const t = trend(a, b, sys);
+  return el("div", { className: "cmp" }, el("span", { className: "cmp-name", textContent: name }),
+    paint(el("span", { className: "cmp-val", textContent: fmt(a) }), a), el("span", { className: "cmp-arrow " + (t || ""), textContent: t ? ARROW[t] : "" }),
+    paint(el("span", { className: "cmp-val", textContent: fmt(b) }), b));
+}
+function cmpHead(a, b) {
+  return el("div", { className: "cmp head" }, el("span", { className: "cmp-name" }), el("span", { className: "cmp-val", textContent: a }), el("span", { className: "cmp-arrow" }), el("span", { className: "cmp-val", textContent: b }));
+}
+function halfCompare(subs) {
+  const sys = state.sys, rows = subs.filter(s => s.grades.some(g => (s.cats.find(c => c.id === g.cat) || {}).pct > 0));
+  const box = el("div", { className: "box" }, cmpHead("1. Hj.", "2. Hj."));
+  for (const s of rows) box.append(cmpRow(s.icon + " " + s.name, subjectAvg(s, 1), subjectAvg(s, 2), sys));
+  const inScope1 = scopeSubs(subs, 1, state.set.scope), inScope2 = scopeSubs(subs, 2, state.set.scope);
+  box.append(el("div", { className: "cmp-total" }, cmpRow("Gesamtschnitt", totalAvg(inScope1, 1), totalAvg(inScope2, 2), sys)));
+  return [el("h2", { textContent: "1. und 2. Halbjahr" }), box];
+}
+let cmpYear = null;
+function yearCompare() {
+  const years = Object.keys(state.archive).sort().reverse();
+  if (!years.length) return [el("h2", { textContent: "Schuljahre im Vergleich" }),
+    el("div", { className: "box" }, el("small", { className: "pad", textContent: "Sobald du ein zweites Schuljahr angelegt hast, vergleichst du hier deine Fächer über die Jahre." }))];
+  if (!years.includes(cmpYear)) cmpYear = years[0];
+  const sys = state.sys, before = state.archive[cmpYear][sys], now = state.data[sys];
+  const pickYear = select(years.map(y => [y, y]), cmpYear);
+  pickYear.onchange = () => { cmpYear = pickYear.value; render(); };
+  const box = el("div", { className: "box" }, el("div", { className: "item" }, el("span", { textContent: "Vergleichen mit" }), pickYear),
+    cmpHead(cmpYear, state.year));
+  const rows = matchSubjects(before, now).filter(r => (r.before && subjectAvg(r.before, 0) !== null) || (r.now && subjectAvg(r.now, 0) !== null));
+  for (const r of rows) box.append(cmpRow(r.icon + " " + r.name, r.before ? subjectAvg(r.before, 0) : null, r.now ? subjectAvg(r.now, 0) : null, sys));
+  if (!rows.length) box.append(el("small", { className: "pad", textContent: "In " + (sys === "noten" ? "Noten 1–6" : "Punkte 0–15") + " gibt es noch keine Noten zum Vergleichen." }));
+  box.append(el("div", { className: "cmp-total" }, cmpRow("Gesamtschnitt", totalAvg(scopeSubs(before, 0, state.set.scope), 0), totalAvg(scopeSubs(now, 0, state.set.scope), 0), sys)));
+  box.append(el("small", { className: "pad", textContent: "Verglichen wird der Jahresschnitt. Fächer werden über ihren Namen zugeordnet." }));
+  return [el("h2", { textContent: "Schuljahre im Vergleich" }), box];
+}
+
+// ---------- Wischen zum Löschen ----------
+let swipedOnce = false;
+try { swipedOnce = localStorage.getItem(KEY + "-swiped") === "1"; } catch (e) {}
+function swipeable(li, inner, onDelete) {
+  let x0 = null, y0 = 0, dx = 0, active = false;
+  inner.addEventListener("pointerdown", e => {
+    if (e.button > 0) return;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; active = false;
+  });
+  inner.addEventListener("pointermove", e => {
+    if (x0 === null) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!active) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { x0 = null; return; }   // senkrecht = scrollen
+      if (mx < -10) { active = true; inner.setPointerCapture(e.pointerId); li.classList.add("swiping"); }
+    }
+    if (active) {
+      dx = Math.min(0, mx); inner.style.transform = "translateX(" + dx + "px)";
+      const armed = dx < -90;
+      if (armed && !li.classList.contains("armed") && navigator.vibrate) navigator.vibrate(8);
+      li.classList.toggle("armed", armed);
+    }
+  });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null;
+    if (!active) return;
+    li.classList.remove("swiping", "armed");
+    if (dx < -90) {
+      inner.style.transform = "translateX(-110%)";
+      if (!swipedOnce) { swipedOnce = true; try { localStorage.setItem(KEY + "-swiped", "1"); } catch (e) {} }
+      setTimeout(onDelete, 160);
+    }
+    else inner.style.transform = "";
+    active = false;
+  };
+  inner.addEventListener("pointerup", end);
+  inner.addEventListener("pointercancel", end);
+  // Klick nach dem Wischen nicht als Klick auf ✎ werten
+  inner.addEventListener("click", e => { if (Math.abs(dx) > 10) { e.stopPropagation(); e.preventDefault(); dx = 0; } }, true);
 }
 
 // ---------- Allgemein ----------
 let toastTimer = null;
 function showToast(text) {
+  $("toast").hidden = true; void $("toast").offsetWidth;
   $("toast").textContent = text; $("toast").hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
 }
@@ -1547,6 +1754,9 @@ function render() {
   for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
   for (const p of document.querySelectorAll("[data-page]")) p.hidden = p.dataset.page !== tab;
   renderYear();
+  $("simBar").hidden = !realState;
+  $("year").disabled = !!realState;
+  $("fab").classList.toggle("sim", !!realState);
   if (tab === "grades") renderGrades();
   if (tab === "stats") renderStats();
   if (tab === "settings") renderSettings();
@@ -1570,13 +1780,19 @@ function buildPrint() {
   $("print").replaceChildren(
     el("h1", { textContent: "Notenübersicht " + state.year + " (" + (sys === "noten" ? "Noten 1–6" : "Punkte 0–15") + ")" }),
     el("p", { textContent: "Stand: " + new Date().toLocaleDateString("de-DE") }), table,
-    el("p", { textContent: "Gesamtschnitt 1. Hj.: " + fmt(totalAvg(subs, 1)) + " · 2. Hj.: " + fmt(totalAvg(subs, 2)) + " · Jahr: " + fmt(totalAvg(subs, 0)) }),
+    el("p", { textContent: "Gesamtschnitt (" + SCOPES.find(x => x[0] === state.set.scope)[1] + ") 1. Hj.: " + fmt(totalAvg(scopeSubs(subs, 1, state.set.scope), 1)) +
+      " · 2. Hj.: " + fmt(totalAvg(scopeSubs(subs, 2, state.set.scope), 2)) + " · Jahr: " + fmt(totalAvg(scopeSubs(subs, 0, state.set.scope), 0)) }),
     el("p", { textContent: "Selbst berechnet, kein offizielles Zeugnis." }));
 }
 window.addEventListener("beforeprint", buildPrint);
 
 for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => { state.view = +b.dataset.view; editing = null; update(); };
-for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); };
+for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => {
+  if (tab === b.dataset.tab) { scrollTo({ top: 0, behavior: "smooth" }); return; }
+  tab = b.dataset.tab; render(); scrollTo(0, 0);
+  const page = document.querySelector("[data-page=" + tab + "]");
+  page.classList.remove("enter"); void page.offsetWidth; page.classList.add("enter");
+};
 $("sort").onchange = () => { state.sort = $("sort").value; update(); };
 $("scope").onchange = () => { state.set.scope = $("scope").value; update(); };
 $("year").onchange = () => { const y = $("year").value; if (y === "__new") newYear(); else switchYear(y); };
@@ -1595,6 +1811,9 @@ $("newSubject").onsubmit = e => {
 $("subjectIcon").append(el("option", { value: "auto", textContent: "Auto" }));
 for (const i of ICONS) $("subjectIcon").append(el("option", { value: i, textContent: i }));
 $("fab").onclick = openQuick;
+$("quickSheet").onclick = e => { if (e.target === $("quickSheet")) { quick = null; renderQuick(); } };
+$("simBtn").onclick = startSim;
+$("simEnd").onclick = endSim;
 $("sortBtn").onclick = () => { sortMode = !sortMode; open.clear(); render(); };
 $("backupNow").onclick = exportData;
 $("backupLater").onclick = () => { state.snooze = Date.now() + 7 * DAY; update(); };
