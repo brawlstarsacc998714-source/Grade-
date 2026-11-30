@@ -30,7 +30,7 @@ button,.file,summary,select{cursor:pointer}button:disabled{opacity:.35;cursor:de
 .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem}.top-r{display:flex;align-items:center;gap:.1rem}.top-r .icon-btn{margin-right:-.45rem}
 .sortbar{display:flex;justify-content:space-between;align-items:center;gap:.6rem}.sortbar button{flex:0 0 auto}
 #menuSheet h3{margin:.6rem 0 0}#menuSheet .cap select{display:block;width:100%;margin-top:.3rem}#fillPick{margin:.4rem 0}
-li.assumed b{opacity:.75}li.assumed .li-inner>span{color:#7c3aed;font-style:italic}
+li.assumed b{opacity:.75}.xrow{border:1px solid var(--line);border-radius:.8rem;padding:.2rem .6rem .5rem;margin:.4rem 0}.xrow .row>label{min-width:0;flex:1 1 5.5rem}.xrow .row>button.ghost{flex:0 0 auto;align-self:flex-end}li.assumed .li-inner>span{color:#7c3aed;font-style:italic}
 .topbar b{font-size:1.2rem}.topbar span{color:var(--muted);font-size:.85rem}
 .hero{text-align:center;padding:.5rem 0 .9rem;color:var(--muted);font-size:.85rem}
 .big{display:block;font-size:3.6rem;font-weight:650;line-height:1.1;color:var(--fg);font-variant-numeric:tabular-nums}
@@ -321,23 +321,56 @@ const DEFAULT_TH = { noten: [2.5, 4], punkte: [10, 5] };   // grün bis/ab, gelb
 // Plan pro Halbjahr: n schriftliche Leistungen teilen sich w %, mündlich (100 - w) % auf 2 Quartale
 const KUNST = { n: 6, w: 70, name: "Abgabe" };
 const SPORT = { n: 2, w: 80, name: "Prüfung" };
-function planCats(plan) {
-  const cats = [];
-  for (let i = 1; i <= plan.n; i++) cats.push({ id: "w" + i, name: plan.name + " " + i, pct: plan.w / plan.n });
-  const m = 100 - plan.w;
-  cats.push({ id: "q1", name: "Mündlich 1. Quartal", pct: m / 2 }, { id: "q2", name: "Mündlich 2. Quartal", pct: m / 2 },
-    { id: "t", name: "Test (zählt nicht)", pct: 0 });
+// Zusätzliche Leistungen (plan.x): eigener Anteil an der Halbjahresnote, der von ihrer Gruppe
+// (schriftlich oder mündlich) abgezogen wird. h = 0 beide Halbjahre, 1 oder 2 nur in diesem Halbjahr.
+const extrasFor = (plan, h) => (plan.x || []).filter(x => !h || !x.h || x.h === h);
+const extraSum = (plan, kind, h) => extrasFor(plan, h).filter(x => x.kind === kind).reduce((a, x) => a + x.pct, 0);
+function planCats(plan, h) {
+  const cats = [], xs = extrasFor(plan, h || 0);
+  const sw = extraSum(plan, "w", h || 0), sm = extraSum(plan, "m", h || 0);
+  for (let i = 1; i <= plan.n; i++) cats.push({ id: "w" + i, name: plan.name + " " + i, pct: (plan.w - sw) / plan.n });
+  for (const x of xs) if (x.kind === "w") cats.push({ id: x.id, name: x.name, pct: x.pct, extra: true, h: x.h });
+  const m = 100 - plan.w - sm;
+  cats.push({ id: "q1", name: "Mündlich 1. Quartal", pct: m / 2 }, { id: "q2", name: "Mündlich 2. Quartal", pct: m / 2 });
+  for (const x of xs) if (x.kind === "m") cats.push({ id: x.id, name: x.name, pct: x.pct, extra: true, h: x.h });
+  cats.push({ id: "t", name: "Test (zählt nicht)", pct: 0 });
   return cats;
 }
+const validExtra = x => !!x && typeof x.id === "string" && /^x\d{1,9}$/.test(x.id) && typeof x.name === "string" && x.name.trim().length > 0 &&
+  x.name.length <= 30 && (x.kind === "w" || x.kind === "m") && x.pct > 0 && x.pct <= 100 && [0, 1, 2].includes(x.h);
+// Passen die zusätzlichen Leistungen in ihre Gruppe? Arbeiten und Quartale müssen noch etwas übrig behalten.
+function extrasFit(p) {
+  for (const h of [1, 2]) {
+    const sw = extraSum(p, "w", h), sm = extraSum(p, "m", h);
+    if (p.n > 0 ? sw >= p.w - 1e-9 && sw > 0 : sw > p.w + 1e-9) return false;
+    if (sm > 0 && sm >= 100 - p.w - 1e-9) return false;
+  }
+  return true;
+}
 const validPlan = p => !!p && Number.isInteger(p.n) && p.n >= 0 && p.n <= 8 && p.w >= 0 && p.w <= 100 &&
-  typeof p.name === "string" && p.name.trim().length > 0 && p.name.length <= 20 && (p.n > 0 || p.w < 100);
-const planText = p => p.n ? p.n + " × " + p.name + " je " + pctText(p.w / p.n) + " %, mündlich 2 × " + pctText((100 - p.w) / 2) + " %" : "nur mündlich, 2 × 50 %";
+  typeof p.name === "string" && p.name.trim().length > 0 && p.name.length <= 20 && (p.n > 0 || p.w < 100) &&
+  (p.x === undefined || (Array.isArray(p.x) && p.x.length <= 8 && p.x.every(validExtra) && new Set(p.x.map(x => x.id)).size === p.x.length && extrasFit(p)));
+const copyPlan = p => {
+  const o = { n: p.n, w: +p.w, name: p.name.trim() };
+  if (p.x && p.x.length) o.x = p.x.map(x => ({ id: x.id, name: x.name.trim(), kind: x.kind, pct: +x.pct, h: x.h }));
+  return o;
+};
+// Kategorien eines Fachs für ein Halbjahr (0 = beide), bei Plänen passend zum Halbjahr berechnet
+const catsOf = (sub, h) => sub.plan && h ? planCats(sub.plan, h) : sub.cats;
+const planText = p => {
+  const sw = extraSum(p, "w", 1), sm = extraSum(p, "m", 1), hx = (p.x || []).some(x => x.h);
+  let t = p.n ? p.n + " × " + p.name + " je " + pctText((p.w - sw) / p.n) + " %, mündlich 2 × " + pctText((100 - p.w - sm) / 2) + " %"
+    : "nur mündlich, 2 × " + pctText((100 - p.w - sm) / 2) + " %";
+  for (const x of p.x || []) t += ", " + x.name + " " + pctText(x.pct) + " %" + (x.h ? " (nur " + x.h + ". Hj.)" : "");
+  return t + (hx ? " (Werte fürs 1. Halbjahr)" : "");
+};
 const pctText = x => (Math.round(x * 10) / 10).toString().replace(".", ",");
 // Plan ändern; scheitert, wenn dadurch Noten ihre Kategorie verlieren würden
 function setPlan(sub, plan) {
+  if (!validPlan(plan)) return false;
   const cats = planCats(plan);
   if (sub.grades.some(g => !cats.some(c => c.id === g.cat))) return false;
-  sub.plan = { n: plan.n, w: plan.w, name: plan.name.trim() }; sub.cats = cats; return true;
+  sub.plan = copyPlan(plan); sub.cats = cats; return true;
 }
 // Altes Fach (freie Kategorien) umstellen: schriftliche Noten der Reihe nach auf die Arbeiten, mündliche ins 1. Quartal
 function convertToPlan(sub, plan) {
@@ -349,14 +382,15 @@ function convertToPlan(sub, plan) {
       else { i++; g.cat = "w" + Math.min(i, plan.n); }
     }
   }
-  sub.plan = { n: plan.n, w: plan.w, name: plan.name }; sub.cats = planCats(plan);
+  sub.plan = copyPlan(plan); sub.cats = planCats(sub.plan);
 }
 // Anteil der Halbjahresnote, für den schon Noten da sind (0–1); Jahr = Mittel beider Halbjahre
 function fixedShare(sub, view) {
   const one = h => {
-    const total = sub.cats.reduce((a, c) => a + c.pct, 0);
+    const cats = catsOf(sub, h);
+    const total = cats.reduce((a, c) => a + c.pct, 0);
     if (!total) return 0;
-    const have = sub.cats.filter(c => c.pct > 0 && sub.grades.some(g => g.cat === c.id && g.half === h)).reduce((a, c) => a + c.pct, 0);
+    const have = cats.filter(c => c.pct > 0 && sub.grades.some(g => g.cat === c.id && g.half === h)).reduce((a, c) => a + c.pct, 0);
     return have / total;
   };
   return view === 0 ? (one(1) + one(2)) / 2 : one(view);
@@ -466,7 +500,7 @@ function catAvg(grades, id) {
 function subjectAvg(sub, view) {
   const grades = inView(sub.grades, view);
   let sum = 0, pct = 0;
-  for (const c of sub.cats) {
+  for (const c of catsOf(sub, view)) {
     const a = catAvg(grades, c.id);
     if (a && c.pct > 0) { sum += a.avg * c.pct; pct += c.pct; }
   }
@@ -478,12 +512,13 @@ function totalAvg(subs, view) {
   return w ? sum / w : null;
 }
 function neededGrade(sub, view, catId, weight, target, sys) {
-  const cat = sub.cats.find(c => c.id === catId);
+  const cats = catsOf(sub, view);
+  const cat = cats.find(c => c.id === catId);
   if (!cat || !(cat.pct > 0)) return { status: "nocount" };
   const grades = inView(sub.grades, view);
   const mine = catAvg(grades, catId) || { s: 0, w: 0 };
   let total = cat.pct, others = 0;
-  for (const c of sub.cats) {
+  for (const c of cats) {
     const a = c.id !== catId && c.pct > 0 ? catAvg(grades, c.id) : null;
     if (a) { total += c.pct; others += a.avg * c.pct; }
   }
@@ -562,7 +597,7 @@ function parseSubjects(list, sys, old, migrate) {
       }
     }
     const c = catalogFind(sub.name);
-    let plan = validPlan(sub.plan) ? { n: sub.plan.n, w: +sub.plan.w, name: sub.plan.name.trim() } : null;
+    let plan = validPlan(sub.plan) ? copyPlan(sub.plan) : null;
     // Umstieg auf Version 4: Fächer ohne Noten bekommen das Arbeiten-Modell
     if (!plan && migrate && !sub.grades.length) {
       const sm = cats.length === 2 && cats[0].id === "s" && cats[1].id === "m";
@@ -626,16 +661,17 @@ function cleanData(d) {
   return out;
 }
 // Noch offene Leistungen (zählende Kategorien ohne Note) in Halbjahr h
-const openSlots = (sub, h) => sub.cats.filter(c => c.pct > 0 && !sub.grades.some(g => g.cat === c.id && g.half === h));
+const openSlots = (sub, h) => catsOf(sub, h).filter(c => c.pct > 0 && !sub.grades.some(g => g.cat === c.id && g.half === h));
 // Welchen Schnitt brauchst du in allen offenen Leistungen, damit der Gesamtschnitt "target" wird?
 function goalNeeded(subs, h, target, sys) {
   let W = 0, A = 0, B = 0, open = 0;
   for (const s of subs) {
-    const total = s.cats.reduce((a, c) => a + (c.pct > 0 ? c.pct : 0), 0);
+    const cats = catsOf(s, h);
+    const total = cats.reduce((a, c) => a + (c.pct > 0 ? c.pct : 0), 0);
     if (!(s.weight > 0) || !total) continue;
     const grades = s.grades.filter(g => g.half === h);
     let have = 0, openPct = 0;
-    for (const c of s.cats) {
+    for (const c of cats) {
       if (!(c.pct > 0)) continue;
       const a = catAvg(grades, c.id);
       if (a) have += a.avg * c.pct; else { openPct += c.pct; open++; }
@@ -946,6 +982,15 @@ function gradePicker(sys, initial) {
   if (sys === "noten") node.append(mods);
   return { node, value: () => st.base === null ? null : sys === "noten" ? st.base + st.mod * 0.25 : st.base };
 }
+// Auswahl der Leistungsart mit dem Anteil im jeweiligen Halbjahr
+function catOptions(sub, h) {
+  const now = catsOf(sub, h);
+  return sub.cats.map(c => {
+    if (!c.pct) return [c.id, c.name];
+    const x = now.find(y => y.id === c.id);
+    return [c.id, c.name + (x ? " (" + pctText(x.pct) + " %)" : " (nur " + c.h + ". Hj.)")];
+  });
+}
 function gradeSection(sub, box) {
   const sys = state.sys;
   const list = el("ul");
@@ -964,8 +1009,8 @@ function gradeSection(sub, box) {
   const cur = sub.grades.includes(editing) ? editing : null;
   const pick = gradePicker(sys, cur ? cur.value : null);
   const h0 = state.view || 1;
-  const free = sub.cats.find(c => c.pct > 0 && !sub.grades.some(g => g.cat === c.id && g.half === h0));
-  const cat = select(sub.cats.map(c => [c.id, c.pct ? c.name + " (" + pctText(c.pct) + " %)" : c.name]), cur ? cur.cat : free ? free.id : undefined);
+  const free = openSlots(sub, h0)[0];
+  const cat = select(catOptions(sub, h0), cur ? cur.cat : free ? free.id : undefined);
   const w = weightSelect(cur && cur.weight);
   const half = select([[1, "1. Halbjahr"], [2, "2. Halbjahr"]], cur ? cur.half : state.view || 1);
   const err = el("p", { className: "err" });
@@ -1059,6 +1104,41 @@ function subjectSettings(sub, box) {
     nm.onchange = () => apply({ ...sub.plan, name: nm.value });
     d.append(row(field("Anzahl schriftlich", n), field("Schriftlich %", w), field("Bezeichnung", nm)), perr,
       el("small", { textContent: planText(sub.plan) }));
+    // Zusätzliche Leistungen mit eigenem Gewicht
+    d.append(el("h3", { textContent: "Zusätzliche Leistungen" }),
+      el("small", { className: "muted", textContent: "z. B. Referat, Projekt oder Vokabeltest. Der Anteil an der Halbjahresnote wird von schriftlich bzw. mündlich abgezogen, so bleibt die Aufteilung " + pctText(sub.plan.w) + " / " + pctText(100 - sub.plan.w) + " erhalten." }));
+    const xs = sub.plan.x || [];
+    const applyX = list => {
+      const p = { ...sub.plan, x: list };
+      if (!list.length) delete p.x;
+      if (!validPlan(p)) { showToast("Zu viel: Arbeiten und Quartale müssen noch einen Anteil behalten"); return false; }
+      if (!setPlan(sub, p)) { showToast("In dieser Leistung stehen noch Noten, lösche oder verschiebe sie zuerst"); return false; }
+      update(); return true;
+    };
+    xs.forEach((x, i) => {
+      const nameIn = el("input", { value: x.name, maxLength: 30 });
+      const kind = select([["w", "schriftl."], ["m", "mündl."]], x.kind);
+      const pct = el("input", { value: pctText(x.pct), inputMode: "decimal" });
+      const half = select([[0, "beide"], [1, "nur 1."], [2, "nur 2."]], x.h);
+      const change = patch => { const list = xs.map(y => ({ ...y })); Object.assign(list[i], patch); if (!applyX(list)) render(); };
+      nameIn.onchange = () => { const v = nameIn.value.trim(); if (v) change({ name: v }); else nameIn.value = x.name; };
+      kind.onchange = () => change({ kind: kind.value });
+      pct.onchange = () => { const v = num(pct.value); if (v > 0 && v <= 100) change({ pct: Math.round(v * 100) / 100 }); else { showToast("Anteil bitte größer als 0 und höchstens 100 %"); pct.value = pctText(x.pct); } };
+      half.onchange = () => change({ h: +half.value });
+      const del = btn("✕", () => applyX(xs.filter((_, j) => j !== i)), "ghost");
+      del.setAttribute("aria-label", x.name + " entfernen");
+      d.append(el("div", { className: "xrow" }, row(field("Leistung", nameIn), del), row(field("Art", kind), field("Anteil %", pct), field("Halbjahr", half))));
+    });
+    const addX = btn("+ Zusätzliche Leistung", () => {
+      let id = 1; while (xs.some(x => x.id === "x" + id)) id++;
+      const oral = 100 - sub.plan.w - (sub.plan.x || []).filter(x => x.kind === "m").reduce((a, x) => a + x.pct, 0);
+      const written = sub.plan.w - (sub.plan.x || []).filter(x => x.kind === "w").reduce((a, x) => a + x.pct, 0);
+      const kind = written > oral ? "w" : "m", room = Math.max(written, oral);
+      const pct = Math.min(10, Math.floor(room / 2 * 100) / 100);
+      if (!(pct > 0)) { showToast("Es ist kein Anteil mehr frei"); return; }
+      applyX(xs.concat({ id: "x" + id, name: kind === "w" ? "Schriftliche Leistung" : "Mündliche Leistung", kind, pct, h: 0 }));
+    });
+    d.append(row(addX));
   } else {
     const sum = sub.cats.reduce((a, c) => a + c.pct, 0);
     for (const c of sub.cats) {
@@ -1531,8 +1611,8 @@ function renderQuick() {
     chips.append(b);
   }
   const pick = gradePicker(sys, null);
-  const free = s.cats.find(c => c.pct > 0 && !s.grades.some(g => g.cat === c.id && g.half === quick.half));
-  const cat = select(s.cats.map(c => [c.id, c.pct ? c.name + " (" + pctText(c.pct) + " %)" : c.name]), free ? free.id : undefined);
+  const free = openSlots(s, quick.half)[0];
+  const cat = select(catOptions(s, quick.half), free ? free.id : undefined);
   const half = seg([[1, "1. Halbjahr"], [2, "2. Halbjahr"]], quick.half, h => { quick.half = h; renderQuick(); });
   const err = el("p", { className: "err" });
   const save = btn("Eintragen", () => {
@@ -1598,7 +1678,7 @@ function openSection(subs, v) {
     n += parts.reduce((a, [, l]) => a + l.length, 0);
     box.append(el("div", { className: "item" }, el("span", { textContent: s.icon + " " + s.name }),
       el("small", { className: "open-list", textContent: parts.map(([h, l]) => (v === 0 ? h + ". Hj.: " : "") +
-        (l.length === s.cats.filter(c => c.pct > 0).length ? "noch nichts eingetragen" : l.map(c => c.name.replace("Mündlich ", "mündl. ")).join(", "))).join(" · ") })));
+        (l.length === catsOf(s, h).filter(c => c.pct > 0).length ? "noch nichts eingetragen" : l.map(c => c.name.replace("Mündlich ", "mündl. ")).join(", "))).join(" · ") })));
   }
   if (!n) box.append(el("small", { className: "pad", textContent: "Alles eingetragen, es ist nichts mehr offen." }));
   return [el("h2", { textContent: "Noch offen (" + n + ")" }), box];
