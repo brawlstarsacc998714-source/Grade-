@@ -515,10 +515,27 @@ function catAvg(grades, id) {
   for (const g of grades) if (g.cat === id) { s += g.value * g.weight; w += g.weight; }
   return w ? { s, w, avg: s / w } : null;
 }
+// Anteile, die gerade wirklich zählen: Bei Fächern mit Aufteilung teilen sich die schon geschriebenen
+// Arbeiten den ganzen schriftlichen Anteil (eine Arbeit von zwei zählt also 40 %, zwei je 20 %),
+// genauso die mündlichen Quartale den mündlichen Anteil. Zusätzliche Leistungen behalten ihren Anteil.
+function effCats(sub, view, grades, plus) {
+  const cats = catsOf(sub, view);
+  if (!sub.plan) return cats;
+  const out = cats.map(c => ({ ...c }));
+  const has = c => c.id === plus || !!catAvg(grades, c.id);
+  for (const re of [/^w\d+$/, /^q[12]$/]) {
+    const grp = out.filter(c => re.test(c.id) && c.pct > 0), pres = grp.filter(has);
+    if (pres.length && pres.length < grp.length) {
+      const tot = grp.reduce((a, c) => a + c.pct, 0);
+      for (const c of pres) c.pct = tot / pres.length;
+    }
+  }
+  return out;
+}
 function subjectAvg(sub, view) {
   const grades = inView(sub.grades, view);
   let sum = 0, pct = 0;
-  for (const c of catsOf(sub, view)) {
+  for (const c of effCats(sub, view, grades)) {
     const a = catAvg(grades, c.id);
     if (a && c.pct > 0) { sum += a.avg * c.pct; pct += c.pct; }
   }
@@ -530,10 +547,10 @@ function totalAvg(subs, view) {
   return w ? sum / w : null;
 }
 function neededGrade(sub, view, catId, weight, target, sys) {
-  const cats = catsOf(sub, view);
+  const grades = inView(sub.grades, view);
+  const cats = effCats(sub, view, grades, catId);
   const cat = cats.find(c => c.id === catId);
   if (!cat || !(cat.pct > 0)) return { status: "nocount" };
-  const grades = inView(sub.grades, view);
   const mine = catAvg(grades, catId) || { s: 0, w: 0 };
   let total = cat.pct, others = 0;
   for (const c of cats) {
@@ -714,7 +731,7 @@ function history(sub, view) {
   const list = inView(sub.grades, view).filter(g => (sub.cats.find(c => c.id === g.cat) || {}).pct > 0);
   const ordered = [...list.filter(g => g.half === 1), ...list.filter(g => g.half === 2)];
   const out = [];
-  for (let i = 1; i <= ordered.length; i++) out.push(subjectAvg({ cats: sub.cats, grades: ordered.slice(0, i) }, 0));
+  for (let i = 1; i <= ordered.length; i++) out.push(subjectAvg({ cats: sub.cats, plan: sub.plan, grades: ordered.slice(0, i) }, 0));
   return out;
 }
 const WORDS = ["", "sehr gut", "gut", "befriedigend", "ausreichend", "mangelhaft", "ungenügend"];
@@ -1260,6 +1277,10 @@ function renderDetail() {
       const has = halves.some(h => sub.grades.some(g => g.cat === c.id && g.half === h));
       if (!counts && !has) continue;          // z. B. Test ohne Noten oder Leistung aus dem anderen Halbjahr
       const pcts = [...new Set(per.filter(x => x && x.pct > 0).map(x => pctText(x.pct) + " %"))];
+      if (v) {   // Anteil, der gerade wirklich zählt (z. B. eine Arbeit von zwei = ganzer schriftlicher Anteil)
+        const e = effCats(sub, v, inView(sub.grades, v)).find(x => x.id === c.id);
+        if (e && per[0] && sub.grades.some(g => g.cat === c.id && g.half === v) && Math.abs(e.pct - per[0].pct) > 1e-9) pcts[0] = "jetzt " + pctText(e.pct) + " %";
+      }
       const name = el("span", { className: "dname" }, el("span", { textContent: c.name.replace("Mündlich ", "Mündl. ") }),
         el("small", { textContent: counts ? pcts.join(" / ") : "" }));
       table.append(el("div", { className: "drow" }, name, ...halves.map((h, i) => per[i] && (per[i].pct > 0 || has) ? detailCell(sub, c.id, h) : el("span", { className: "dcell na", textContent: "" }))));
