@@ -173,6 +173,19 @@ nav{backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.
 nav button{gap:.15rem;padding:.45rem .1rem .35rem;font-size:11px;font-weight:500}
 nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button[aria-pressed=true]{font-weight:700}
+nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#detailBody .switch{margin-bottom:.8rem}
+.dcard{background:var(--card);border-radius:1rem;padding:.7rem .8rem .6rem;margin-bottom:.7rem;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.dhead{display:flex;align-items:center;gap:.6rem;margin-bottom:.4rem}.dhead .title{flex:1;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dhead strong{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.dtable{display:flex;flex-direction:column}
+.drow{display:grid;grid-template-columns:1fr 4.2rem;align-items:center;gap:.4rem;padding:.4rem 0;border-top:1px solid var(--line)}
+.dtable.year .drow{grid-template-columns:1fr 3.8rem 3.8rem}
+.drow.dlabels{border-top:0;padding:0 0 .1rem}.drow.dlabels small{text-align:center;color:var(--muted)}
+.dname{display:flex;align-items:baseline;gap:.4rem;min-width:0}.dname>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dname small{color:var(--muted);font-size:.75rem;white-space:nowrap}
+.dhead{cursor:pointer}
+.dcell{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:.15rem .3rem;text-align:center;font-variant-numeric:tabular-nums}.dcell b{font-size:1rem}.dcell small{font-size:.68rem;color:var(--muted)}
+.dcell.open{color:var(--muted);opacity:.6}
+.dfoot{display:block;color:var(--muted);margin-top:.3rem;text-align:right}
 nav button[aria-pressed=true] svg{stroke-width:2.2}
 .icon-btn{background:none;color:var(--acc);padding:.45rem;display:grid;place-items:center}
 .icon-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -234,6 +247,10 @@ section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease b
   <button type="button" id="fab" aria-label="Note schnell eintragen">+</button>
 </main>
 
+<main data-page="detail" hidden>
+  <h1>Details</h1>
+  <div id="detailBody"></div>
+</main>
 <main data-page="stats" hidden>
   <h1>Statistik</h1>
   <div id="statsBody"></div>
@@ -302,6 +319,7 @@ section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease b
 
 <nav aria-label="Menü">
   <button type="button" data-tab="grades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H13z"/></svg><span>Noten</span></button>
+  <button type="button" data-tab="detail"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/></svg><span>Details</span></button>
   <button type="button" data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V7"/><path d="M17 16v-8"/></svg><span>Statistik</span></button>
   <button type="button" data-tab="report"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 8 21l4-2 4 2-1-7.5"/></svg><span>Zeugnis</span></button>
   <button type="button" data-tab="calc"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8"/><path d="M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg><span>Rechner</span></button>
@@ -1196,6 +1214,62 @@ function card(sub) {
   return box;
 }
 
+// Reihenfolge der Fächer wie in der Einstellung „Sortierung“
+function orderSubs(subs, rated) {
+  if (state.sort === "main") return subs.filter(s => s.main).concat(subs.filter(s => !s.main));
+  if (state.sort === "az") return subs.slice().sort((a, b) => a.name.localeCompare(b.name, "de"));
+  if (state.sort === "own") return subs;
+  if (!rated) {
+    rated = subs.map(s => [s, subjectAvg(s, state.view)]).filter(x => x[1] !== null);
+    const dir = state.sys === "noten" ? 1 : -1;
+    rated.sort((a, b) => (a[1] - b[1]) * dir);
+  }
+  const order = rated.map(x => x[0]);
+  if (state.sort === "worst") order.reverse();
+  return order.concat(subs.filter(s => !order.includes(s)));
+}
+
+// ---------- Detailansicht: alle Leistungen jedes Fachs untereinander ----------
+function detailCell(sub, catId, h) {
+  const gs = sub.grades.filter(g => g.cat === catId && g.half === h);
+  const cell = el("span", { className: "dcell" + (gs.length ? "" : " open") });
+  if (!gs.length) { cell.textContent = "–"; return cell; }
+  for (const g of gs) {
+    const b = paint(el("b", { textContent: label(g.value, state.sys) }), g.value);
+    if (g.weight !== 1) b.title = "zählt × " + wfmt(g.weight);
+    cell.append(b);
+    if (g.weight !== 1) cell.append(el("small", { textContent: "×" + wfmt(g.weight) }));
+  }
+  return cell;
+}
+function renderDetail() {
+  const subs = subsNow(), v = state.view, halves = v ? [v] : [1, 2];
+  const head = seg([[1, "1. Halbjahr"], [2, "2. Halbjahr"], [0, "Jahr"]], v, x => { state.view = x; editing = null; update(); });
+  if (!subs.length) { $("detailBody").replaceChildren(head, el("div", { className: "empty" }, el("p", { textContent: "Noch keine Fächer." }))); return; }
+  const cards = orderSubs(subs).map(sub => {
+    const avg = subjectAvg(sub, v);
+    const strong = paint(el("strong", { textContent: fmt(avg) }), avg);
+    if (avg !== null && showGradeLabel()) strong.prepend(el("span", { className: "glabel", textContent: label(gradeDown(avg), "noten") }));
+    const top = el("div", { className: "dhead", title: "Im Bereich Noten öffnen" }, tileIcon(sub), el("span", { className: "title", textContent: sub.name + (sub.main ? " ★" : "") }), strong);
+    top.onclick = () => { open.clear(); open.add(sub); tab = "grades"; render(); const h = [...document.querySelectorAll("#subjects section")].find(x => x.querySelector(".title span")?.textContent === sub.name); if (h) h.scrollIntoView({ block: "start" }); };
+    const table = el("div", { className: "dtable" + (v ? "" : " year") });
+    if (!v) table.append(el("div", { className: "drow dlabels" }, el("span"), el("small", { textContent: "1. Hj." }), el("small", { textContent: "2. Hj." })));
+    for (const c of sub.cats) {
+      const per = halves.map(h => (catsOf(sub, h).find(x => x.id === c.id) || null));
+      const counts = per.some(x => x && x.pct > 0);
+      const has = halves.some(h => sub.grades.some(g => g.cat === c.id && g.half === h));
+      if (!counts && !has) continue;          // z. B. Test ohne Noten oder Leistung aus dem anderen Halbjahr
+      const pcts = [...new Set(per.filter(x => x && x.pct > 0).map(x => pctText(x.pct) + " %"))];
+      const name = el("span", { className: "dname" }, el("span", { textContent: c.name.replace("Mündlich ", "Mündl. ") }),
+        el("small", { textContent: counts ? pcts.join(" / ") : "" }));
+      table.append(el("div", { className: "drow" }, name, ...halves.map((h, i) => per[i] && (per[i].pct > 0 || has) ? detailCell(sub, c.id, h) : el("span", { className: "dcell na", textContent: "" }))));
+    }
+    const foot = el("small", { className: "dfoot", textContent: halves.map(h => (v ? "" : h + ". Hj.: ") + Math.round(fixedShare(sub, h) * 100) + " % fest").join(" · ") });
+    return el("section", { className: "dcard" }, top, table, foot);
+  });
+  $("detailBody").replaceChildren(head, ...cards);
+}
+
 function renderGrades() {
   const subs = subsNow();
   const inScope = scopeSubs(subs, state.view, state.set.scope);
@@ -1214,14 +1288,7 @@ function renderGrades() {
   rated.sort((a, b) => (a[1] - b[1]) * dir);
   $("extremes").textContent = state.set.showExtremes && rated.length > 1 && fmt(rated[0][1]) !== fmt(rated[rated.length - 1][1])
     ? "Stärkstes: " + rated[0][0].name + " · Schwächstes: " + rated[rated.length - 1][0].name : "";
-  let shown = subs;
-  if (state.sort === "main") shown = subs.filter(s => s.main).concat(subs.filter(s => !s.main));
-  else if (state.sort === "az") shown = subs.slice().sort((a, b) => a.name.localeCompare(b.name, "de"));
-  else if (state.sort !== "own") {
-    const order = rated.map(x => x[0]);
-    if (state.sort === "worst") order.reverse();
-    shown = order.concat(subs.filter(s => !order.includes(s)));
-  }
+  const shown = orderSubs(subs, rated);
   const empty = el("div", { className: "empty" }, el("p", { textContent: "Noch keine Fächer." }),
     btn("Schnelleinrichtung starten", openSetup, "primary"));
   $("sortBar").hidden = !sortMode;
@@ -2080,6 +2147,7 @@ function render() {
   if (tab === "settings") renderSettings();
   if (tab === "report") renderReport();
   if (tab === "calc") renderGoal();
+  if (tab === "detail") renderDetail();
   renderQuick();
   $("undo").hidden = !undoStack.length;
   if (undoStack.length) $("undoText").textContent = undoStack[undoStack.length - 1].what;
