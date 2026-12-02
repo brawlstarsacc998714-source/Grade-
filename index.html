@@ -136,7 +136,18 @@ body:has(#undo:not([hidden])) #fab{bottom:calc(8.4rem + env(safe-area-inset-bott
 .certificate{background:var(--card);border:2px solid var(--acc);border-radius:1rem;padding:1rem 1.2rem;margin-top:1rem}
 .cert-head{text-align:center;margin-bottom:.6rem}.cert-head h2{font-size:1.6rem;text-transform:none;letter-spacing:0;color:var(--fg);margin:.1rem 0}
 .rrow{display:flex;justify-content:space-between;gap:1rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
-.rrow b{text-align:right}.rrow.total{border-bottom:0;border-top:2px solid var(--fg);margin-top:.3rem;font-weight:700}
+.rrow b{text-align:right}
+#fineKey{margin-top:.4rem}#fineKey small{display:block;color:var(--muted)}.finegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:.25rem .6rem;margin-top:.5rem;font-size:.85rem}.finegrid b{display:inline-block;min-width:1.8rem}
+#scoreOut small{color:var(--muted)}
+.rangetoggle{margin-top:.7rem}.rangetoggle button{flex:1}
+.rangebar{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .8rem;margin-top:.6rem;font-size:.9rem}.rangebar label{display:flex;flex-direction:row;flex:0 0 auto;align-items:center;gap:.3rem;font-weight:700;margin:0}.rangebar select{width:auto;padding:.3rem .5rem}
+.rrow.range{align-items:center;gap:.5rem}.rrow.range .rname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rgrid{display:grid;grid-template-columns:repeat(3,3.5rem);gap:.15rem;flex:0 0 auto;text-align:center}
+.rgrid>span{display:flex;flex-direction:column;align-items:center;line-height:1.15}.rgrid b{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rgrid small{font-size:.68rem;color:var(--muted);font-weight:400}
+.rrow.rhead{padding:0 0 .2rem}.rrow.rhead small{text-align:center}
+.rup,.rup b{color:var(--good)}.rdown,.rdown b{color:var(--bad)}.rnow b{font-size:1.05rem}
+.rfix{color:var(--muted);font-size:.75rem;justify-content:center}.rrow.total{border-bottom:0;border-top:2px solid var(--fg);margin-top:.3rem;font-weight:700}
 textarea.code{width:100%;font:13px/1.35 ui-monospace,monospace;resize:vertical;word-break:break-all}
 #simBar{position:sticky;top:0;z-index:14;display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin:-.4rem -.2rem .8rem;padding:.5rem .6rem .5rem .9rem;border-radius:.8rem;background:#7c3aed;color:#fff;font-size:.9rem}
 #simBar button{background:#fff;color:#7c3aed;font-weight:700;padding:.45rem .8rem}
@@ -278,6 +289,7 @@ section.enter>:not(.head),details.enter>:not(summary){animation:rise .22s ease b
     <div class="row" id="keyRows"></div>
     <div class="row"><button type="button" class="primary" id="saveKey">Speichern</button><button type="button" id="resetKey">Zurücksetzen</button></div>
     <p id="keyMsg" aria-live="polite"></p>
+    <div id="fineKey"></div>
   </div>
 </main>
 
@@ -611,7 +623,27 @@ function gradeFromScore(got, max, key, sys) {
   const percent = got * 100 / max;
   let i = key.findIndex(p => percent >= p - 1e-9);
   if (i < 0) i = key.length;
-  return { percent, value: sys === "noten" ? i + 1 : 15 - i };
+  return { percent, value: sys === "noten" ? i + 1 : 15 - i, fine: sys === "noten" ? fineFromBand(percent, key, i) : 15 - i };
+}
+// Plus und Minus im Notenschlüssel: Jede Note 1 bis 5 wird in Drittel geteilt.
+// Oberes Drittel = Plus (z. B. 2+ = 1,75), mittleres = glatte Note, unteres Drittel = Minus (2− = 2,25). Die 6 bleibt glatt.
+function fineBands(key) {
+  const out = [];
+  for (let i = 0; i <= key.length; i++) {
+    const n = i + 1, lower = i < key.length ? key[i] : 0, upper = i === 0 ? 100 : key[i - 1];
+    if (n === 6) { out.push({ value: 6, from: 0 }); continue; }
+    const third = (upper - lower) / 3;
+    out.push({ value: n - 0.25, from: upper - third }, { value: n, from: lower + third }, { value: n + 0.25, from: lower });
+  }
+  return out;
+}
+function fineFromBand(percent, key, i) {
+  const n = i + 1;
+  if (n === 6) return 6;
+  const lower = key[i], upper = i === 0 ? 100 : key[i - 1], third = (upper - lower) / 3;
+  if (percent >= upper - third - 1e-9) return n - 0.25;
+  if (percent >= lower + third - 1e-9) return n;
+  return n + 0.25;
 }
 // Prüft gespeicherte Daten (Version 1, 2 und 3); gibt saubere Daten oder null zurück
 function parseSubjects(list, sys, old, migrate) {
@@ -1371,15 +1403,29 @@ function renderKey() {
     return field((sys === "noten" ? "Note " + (i + 1) : (15 - i) + " Punkte") + " ab %", input);
   }));
   $("keyMsg").textContent = "";
+  renderFineKey();
   $("quick").placeholder = sys === "noten" ? "z. B. 2 3- 1+ 2,5" : "z. B. 11 9 13";
   showScore(); showQuick();
 }
 function showScore() {
   if (!$("got").value.trim() || !$("max").value.trim()) { $("scoreOut").textContent = ""; return; }
   const r = gradeFromScore(num($("got").value), num($("max").value), state.keys[state.sys], state.sys);
-  $("scoreOut").textContent = !r ? "Bitte prüfe die Zahlen (erreicht darf nicht größer als maximal sein)." :
-    (Math.floor(r.percent * 10 + 1e-9) / 10).toString().replace(".", ",") + " % → " +
-    (state.sys === "noten" ? "Note " + r.value : r.value + " Punkte");
+  const pc = x => (Math.floor(x * 10 + 1e-9) / 10).toString().replace(".", ",");
+  if (!r) { $("scoreOut").textContent = "Bitte prüfe die Zahlen (erreicht darf nicht größer als maximal sein)."; return; }
+  if (state.sys !== "noten") { $("scoreOut").textContent = pc(r.percent) + " % → " + r.value + " Punkte"; return; }
+  const out = paint(el("b", { textContent: "Note " + label(r.fine, "noten") }), r.fine);
+  const b = fineBands(state.keys.noten).filter(x => Math.round(x.value) === r.value);
+  const hint = r.value === 6 ? "" : b.map(x => label(x.value, "noten") + " ab " + pcUp(x.from) + " %").join(" · ");
+  $("scoreOut").replaceChildren(pc(r.percent) + " % → ", out, r.fine !== r.value ? " (ganze Note: " + r.value + ")" : "", ...(hint ? [el("br"), el("small", { textContent: hint })] : []));
+}
+// Grenze auf eine Nachkommastelle AUFgerundet, damit „ab“ immer stimmt (88,33 % → ab 88,4 %)
+const pcUp = x => (Math.ceil(x * 10 - 1e-9) / 10).toString().replace(".", ",");
+// Alle Grenzen mit Plus und Minus anzeigen
+function renderFineKey() {
+  if (state.sys !== "noten") { $("fineKey").replaceChildren(); return; }
+  const pc = pcUp;
+  $("fineKey").replaceChildren(el("small", { textContent: "Mit + und −: jede Note wird in Drittel geteilt (oberes Drittel +, unteres −). Das ist eine übliche Regel, frag im Zweifel deinen Lehrer." }),
+    el("div", { className: "finegrid" }, ...fineBands(state.keys.noten).map(x => el("span", {}, paint(el("b", { textContent: label(x.value, "noten") }), x.value), " ab " + pc(x.from) + " %"))));
 }
 function showQuick() {
   const { values, bad } = parseList($("quick").value, state.sys);
@@ -1393,7 +1439,7 @@ $("quick").oninput = showQuick;
 $("saveKey").onclick = () => {
   const key = [...$("keyRows").querySelectorAll("input")].map(i => num(i.value));
   if (!validKey(key, state.sys)) { $("keyMsg").textContent = "Jede Grenze muss zwischen 0 und 100 liegen und kleiner sein als die davor."; return; }
-  state.keys[state.sys] = key; save(); $("keyMsg").textContent = "Gespeichert."; showScore();
+  state.keys[state.sys] = key; save(); $("keyMsg").textContent = "Gespeichert."; showScore(); renderFineKey();
 };
 $("resetKey").onclick = () => { state.keys[state.sys] = [...DEFAULT_KEYS[state.sys]]; save(); renderKey(); };
 
@@ -1771,6 +1817,8 @@ function openSection(subs, v) {
   if (!n) box.append(el("small", { className: "pad", textContent: "Alles eingetragen, es ist nichts mehr offen." }));
   return [el("h2", { textContent: "Noch offen (" + n + ")" }), box];
 }
+// beste + / − Stufe, die noch reicht (Wert höchstens v), z. B. 2,35 → 2−
+const stepAtMost = v => { let best = TENDENCY_STEPS[0]; for (const s of TENDENCY_STEPS) if (s <= v + 1e-9) best = s; return best; };
 function renderGoal() {
   const sys = state.sys, h = +$("goalHalf").value;
   const t = num($("goalTarget").value), [lo, hi] = sys === "noten" ? [1, 6] : [0, 15];
@@ -1785,45 +1833,97 @@ function renderGoal() {
     r.status === "closed" ? "In diesem Halbjahr ist schon alles eingetragen." :
     r.status === "impossible" ? "Leider nicht mehr erreichbar, auch nicht mit lauter Bestnoten in den " + r.open + " offenen Leistungen." :
     r.status === "any" ? "Schaffst du sicher: Selbst mit den schlechtesten Noten in den " + r.open + " offenen Leistungen." :
-    "Du brauchst in den " + r.open + " offenen Leistungen im Schnitt " + (sys === "noten" ? "eine " + fmt(r.value) : fmt(r.value) + " Punkte") + " oder besser" + (sys === "noten" && r.value < 1 ? ", also fast nur 1+." : ".");
+    "Du brauchst in den " + r.open + " offenen Leistungen im Schnitt " + (sys === "noten" ? "eine " + fmt(r.value) : fmt(r.value) + " Punkte") + " oder besser" +
+      (sys === "noten" ? (r.value < 1 ? ", also fast nur 1+." : ", also mindestens " + label(stepAtMost(r.value), "noten") + "." ) : ".");
 }
 
 // ---------- Zeugnis ----------
 let reportView = 1;
+// „Was ist noch drin?“: alle noch offenen Leistungen bekommen die Note rangeUp bzw. rangeDown
+let reportRange = false, rangeUp = null, rangeDown = null;
+const rangeDefaults = () => state.sys === "noten" ? [2, 5] : [11, 2];
+const toReport = a => a === null ? null : state.sys === "noten" && state.set.tendency ? gradeDown(a) : reportGrade(a, state.sys, state.half5);
+function filledAvg(s, value) {
+  const extra = [];
+  for (const h of reportView ? [reportView] : [1, 2]) for (const c of openSlots(s, h)) extra.push({ value, cat: c.id, weight: 1, half: h });
+  return { avg: extra.length ? subjectAvg({ ...s, grades: s.grades.concat(extra) }, reportView) : subjectAvg(s, reportView), open: extra.length };
+}
 function reportRows() {
   const subs = subsNow(), sys = state.sys;
   const ordered = subs.filter(s => s.main).concat(subs.filter(s => !s.main));
   const tend = state.set.tendency;
   return ordered.map(s => {
     const a = subjectAvg(s, reportView);
-    const r = sys === "noten" && tend ? gradeDown(a) : reportGrade(a, sys, state.half5);
-    if (r === null) return { s, r, text: "–" };
-    if (sys === "punkte") return { s, r, text: r + " Punkte (" + (tend ? pointsLabel(r) : WORDS[pointsToGrade(r)]) + ")" };
-    return { s, r, text: WORDS[Math.round(r)] + " (" + label(r, sys) + ")" };
+    const r = toReport(a);
+    if (r === null) return { s, r, a, text: "–" };
+    // Im Zeugnis nur die Note, ohne Wort wie „gut“
+    if (sys === "punkte") return { s, r, a, text: r + " Punkte" + (tend ? " (" + pointsLabel(r) + ")" : "") };
+    return { s, r, a, text: label(r, sys) };
   });
 }
 // Durchschnitt der Zeugnisnoten so, wie sie im Zeugnis stehen
-function reportAvgShown() {
-  const rows = reportRows(), inScope = new Set(scopeSubs(subsNow(), reportView, state.set.scope));
+function reportAvgShown(rows, key) {
+  rows = rows || reportRows(); key = key || "r";
+  const inScope = new Set(scopeSubs(subsNow(), reportView, state.set.scope));
   let sum = 0, w = 0;
-  for (const x of rows) if (x.r !== null && inScope.has(x.s)) { sum += x.r * x.s.weight; w += x.s.weight; }
+  for (const x of rows) if (x[key] !== null && x[key] !== undefined && inScope.has(x.s)) { sum += x[key] * x.s.weight; w += x.s.weight; }
   return w ? sum / w : null;
+}
+const gradeText = r => r === null ? "–" : state.sys === "punkte" ? String(r) : label(r, "noten");
+// Eine Spalte der Spanne: Zeugnisnote groß, Schnitt klein darunter
+function rangeCell(cls, arrow, r, a) {
+  const b = el("b", { textContent: (arrow ? arrow + " " : "") + gradeText(r) });
+  if (!arrow) paint(b, r);
+  return el("span", { className: cls }, b, el("small", { textContent: a === null ? "" : fmt(a) }));
 }
 function renderReport() {
   const rows = reportRows(), sys = state.sys;
   const inScope = scopeSubs(subsNow(), reportView, state.set.scope);
   const ra = reportAvgShown();
   const table = el("div", { className: "report-table" });
-  for (const x of rows) table.append(el("div", { className: "rrow" },
+  if (!reportRange) for (const x of rows) table.append(el("div", { className: "rrow" },
     el("span", { textContent: x.s.name + (x.s.main ? " ★" : "") }), paint(el("b", { textContent: x.text }), x.r)));
+  else {
+    if (rangeUp === null) [rangeUp, rangeDown] = rangeDefaults();
+    table.append(el("div", { className: "rrow range rhead" }, el("span"), el("span", { className: "rgrid" },
+      el("small", { textContent: "Rest " + gradeText(rangeUp) }), el("small", { textContent: "jetzt" }), el("small", { textContent: "Rest " + gradeText(rangeDown) }))));
+    for (const x of rows) {
+      const up = filledAvg(x.s, rangeUp), down = filledAvg(x.s, rangeDown);
+      x.rb = toReport(up.avg); x.rw = toReport(down.avg);
+      const fixed = !up.open;
+      table.append(el("div", { className: "rrow range" + (fixed ? " fixed" : "") },
+        el("span", { className: "rname", textContent: x.s.name + (x.s.main ? " ★" : "") }),
+        el("span", { className: "rgrid" },
+          fixed ? el("span", { className: "rfix", textContent: "fest" }) : rangeCell("rup", "↑", x.rb, up.avg),
+          rangeCell("rnow", "", x.r, x.a),
+          fixed ? el("span", { className: "rfix", textContent: "fest" }) : rangeCell("rdown", "↓", x.rw, down.avg))));
+    }
+  }
+  const sel = (value, onpick) => {
+    const o = state.sys === "noten" ? [1, 2, 3, 4, 5, 6].map(v => [v, String(v)]) : Array.from({ length: 16 }, (_, i) => [15 - i, (15 - i) + " P."]);
+    const e = select(o, value); e.onchange = () => { onpick(+e.value); renderReport(); }; return e;
+  };
+  const rangeBtn = btn(reportRange ? "↑↓ Spanne ausblenden" : "↑↓ Was ist noch drin?", () => { reportRange = !reportRange; renderReport(); }, reportRange ? "primary" : "");
+  rangeBtn.setAttribute("aria-pressed", reportRange);
+  const rangeBar = reportRange ? el("div", { className: "rangebar" },
+    el("span", { textContent: "Alle noch fehlenden Noten wären:" }),
+    el("label", { className: "rup" }, "↑ ", sel(rangeUp, v => rangeUp = v)),
+    el("label", { className: "rdown" }, "↓ ", sel(rangeDown, v => rangeDown = v))) : null;
+  const totalRow = reportRange
+    ? el("div", { className: "rrow total range" }, el("span", { className: "rname", textContent: "Durchschnitt" }), el("span", { className: "rgrid" },
+        el("span", { className: "rup" }, el("b", { textContent: "↑ " + fmt(reportAvgShown(rows, "rb")) })),
+        el("span", { className: "rnow" }, el("b", { textContent: fmt(ra) })),
+        el("span", { className: "rdown" }, el("b", { textContent: "↓ " + fmt(reportAvgShown(rows, "rw")) }))))
+    : el("div", { className: "rrow total" }, el("span", { textContent: "Durchschnitt (" + SCOPES.find(x => x[0] === state.set.scope)[1] + ")" }), el("b", { textContent: fmt(ra) }));
   $("reportBody").replaceChildren(
     seg([[1, "1. Halbjahr"], [2, "2. Halbjahr"], [0, "Jahr"]], reportView, v => { reportView = v; renderReport(); }),
+    el("div", { className: "row rangetoggle" }, rangeBtn), ...(rangeBar ? [rangeBar] : []),
     el("div", { className: "certificate" },
       el("div", { className: "cert-head" }, el("small", { textContent: "Schuljahr " + state.year }), el("h2", { textContent: "Zeugnis" }),
         el("small", { textContent: reportView === 0 ? "ganzes Schuljahr" : reportView + ". Halbjahr" })),
       table,
-      el("div", { className: "rrow total" }, el("span", { textContent: "Durchschnitt (" + SCOPES.find(x => x[0] === state.set.scope)[1] + ")" }), el("b", { textContent: fmt(ra) })),
-      el("small", { className: "pad", textContent: "★ Hauptfach · " + (state.set.tendency ? "Zur schlechteren Note gerundet (1,25 = 1−, 1,3 = 2+). " : "") + "Selbst berechnet aus deinen Noten, kein offizielles Zeugnis." })),
+      totalRow,
+      el("small", { className: "pad", textContent: (reportRange ? "↑ / ↓: wenn alle noch fehlenden Noten " + gradeText(rangeUp) + " bzw. " + gradeText(rangeDown) + " wären. „fest“: alles schon eingetragen. " : "") + "★ Hauptfach · " + (state.set.tendency ? "Zur schlechteren Note gerundet (1,25 = 1−, 1,3 = 2+). " : "") + "Selbst berechnet aus deinen Noten, kein offizielles Zeugnis." })),
     el("div", { className: "row" }, btn("Als Bild teilen", shareReport, "primary")));
 }
 // Zeugnis als Bild zeichnen und teilen
